@@ -3247,11 +3247,25 @@ export default class InvoiceController {
         serial_number,
         has_no_serial,
         invoice_date,
+        // Payment details (optional)
+        bill_amount,
+        paid_amount,
+        due_amount,
+        only_due,
+        is_opening_due,
+        payment_date,
+        payment_mode,
+        transaction_reference,
+        // Additional details (optional)
         warranty_duration_months,
         customer_id,
         invoice_number,
         product_name,
+        company,
+        model_number,
+        bill_photo_url,
         notes,
+        invoice_id,
       } = req.body;
 
       const isNoSerial = Boolean(
@@ -3260,7 +3274,7 @@ export default class InvoiceController {
             String(serial_number).trim().toUpperCase().startsWith("NS-")),
       );
 
-      // 1. Mandatory validation
+      // 1. Mandatory validation (Strictly 4 mandatory fields)
       if (!customer_name || !String(customer_name).trim()) {
         await session.abortTransaction();
         session.endSession();
@@ -3335,13 +3349,28 @@ export default class InvoiceController {
         serialUpper = String(serial_number).trim().toUpperCase();
       }
 
-      // 3. Check if serial number already exists in an active invoice item (skip for dummy NS- non-serialized items)
+      // Check existing invoice if updating
+      let existingInvoice = null;
+      if (invoice_id && mongoose.Types.ObjectId.isValid(invoice_id)) {
+        existingInvoice = await Invoice.findOne({
+          _id: invoice_id,
+          shop_id: shopId,
+          deleted_at: null,
+        }).session(session);
+      }
+
+      // 3. Check if serial number already exists in an active invoice item
       if (!isNoSerial) {
-        const existingInvoiceItem = await InvoiceItem.findOne({
+        const serialQuery = {
           shop_id: shopId,
           serial_number: serialUpper,
           deleted_at: null,
-        }).session(session);
+        };
+        if (existingInvoice) {
+          serialQuery.invoice_id = { $ne: existingInvoice._id };
+        }
+
+        const existingInvoiceItem = await InvoiceItem.findOne(serialQuery).session(session);
 
         if (existingInvoiceItem) {
           await session.abortTransaction();
@@ -3390,12 +3419,13 @@ export default class InvoiceController {
       }
 
       // 5. Determine invoice number
-      let finalInvoiceNumber = "";
+      let finalInvoiceNumber = existingInvoice?.invoice_number || "";
       if (invoice_number && String(invoice_number).trim()) {
         const customNumber = String(invoice_number).trim();
         const existingInv = await Invoice.findOne({
           shop_id: shopId,
           invoice_number: customNumber,
+          _id: { $ne: existingInvoice?._id },
           deleted_at: null,
         }).session(session);
 
@@ -3408,7 +3438,7 @@ export default class InvoiceController {
           });
         }
         finalInvoiceNumber = customNumber;
-      } else {
+      } else if (!finalInvoiceNumber) {
         finalInvoiceNumber = await generateAuthoritativeInvoiceNumber(
           shopId,
           parsedInvoiceDate,
@@ -3416,29 +3446,129 @@ export default class InvoiceController {
         );
       }
 
-      // 6. Create Invoice
-      const newInvoice = new Invoice({
-        invoice_number: finalInvoiceNumber,
-        customer_id: customer._id,
-        shop_id: shopId,
-        invoice_date: parsedInvoiceDate,
-        payment_status: "PAID",
-        payment_mode: "CASH",
-        subtotal: 0,
-        discount: 0,
-        old_item_exchange_price: 0,
-        tax: 0,
-        total_amount: 0,
-        amount_paid: 0,
-        amount_due: 0,
-        created_by: user.userId,
-        send_whatsapp: false, // Never trigger automated WhatsApp dispatch for old historical bills
-        notes: notes ? String(notes).trim() : "Old Invoice Quick Entry",
-      });
+      // 6. Process Financials / Payment Details
+      const numBill = Number(bill_amount);
+      const numPaid = Number(paid_amount);
+      const numDue = Number(due_amount);
+      const isDueOnlyMode = Boolean(only_due || is_opening_due);
 
-      await newInvoice.save({ session });
+      let finalTotal = 0;
+      let finalPaid = 0;
+      let finalDue = 0;
+      let finalPaymentStatus = "DETAILS_UNAVAILABLE";
+      let openingDueFlag = false;
 
-      // 7. Calculate warranty details
+      const hasAnyFinancial =
+        (!isNaN(numBill) && numBill > 0) ||
+        (!isNaN(numPaid) && numPaid > 0) ||
+        (!isNaN(numDue) && numDue > 0) ||
+        isDueOnlyMode;
+
+      if (!hasAnyFinancial) {
+        // Payment details blank: warranty record only, status "DETAILS_UNAVAILABLE"
+        finalTotal = 0;
+        finalPaid = 0;
+        finalDue = 0;
+        finalPaymentStatus = "DETAILS_UNAVAILABLE";
+      } else if (isDueOnlyMode || (!isNaN(numDue) && numDue > 0 && (isNaN(numBill) || numBill <= 0))) {
+        // Case: Only Baaki Rakam (Opening Due) known from old register
+        const dueVal = Math.max(0, !isNaN(numDue) ? numDue : 0);
+        finalTotal = dueVal;
+        finalPaid = 0;
+        finalDue = dueVal;
+        finalPaymentStatus = "UNPAID";
+        openingDueFlag = true;
+      } else {
+        // Case: Bill Amount and/or Jama Rakam entered
+        const billVal = Math.max(0, !isNaN(numBill) ? numBill : 0);
+        const paidVal = Math.max(0, !isNaN(numPaid) ? numPaid : 0);
+
+        finalTotal = billVal;
+        finalPaid = paidVal;
+        finalDue = Math.max(0, billVal - paidVal);
+
+        if (finalPaid >= finalTotal && finalTotal > 0) {
+          finalPaymentStatus = "PAID";
+        } else if (finalPaid > 0) {
+          finalPaymentStatus = "PARTIAL";
+        } else {
+          finalPaymentStatus = "UNPAID";
+        }
+      }
+
+      // Legacy payment entry for customer ledger (single initial payment; replaced on edit to prevent duplication)
+      let paymentsList = [];
+      if (!openingDueFlag && finalPaid > 0) {
+        const payDateObj = payment_date ? new Date(payment_date) : parsedInvoiceDate;
+        paymentsList.push({
+          amount: finalPaid,
+          payment_method: payment_mode || "CASH",
+          payment_date: isNaN(payDateObj.getTime()) ? parsedInvoiceDate : payDateObj,
+          notes: transaction_reference
+            ? `Old bill payment [Ref: ${transaction_reference}]`
+            : "Old bill payment",
+          recorded_by: user.userId,
+        });
+      }
+
+      // 7. Save or Update Invoice
+      const finalProductName =
+        product_name && String(product_name).trim()
+          ? String(product_name).trim()
+          : (openingDueFlag ? "Opening Due (Purana Baaki)" : "Old Invoice Product");
+
+      let invoiceDoc = existingInvoice;
+      if (!invoiceDoc) {
+        invoiceDoc = new Invoice({
+          invoice_number: finalInvoiceNumber,
+          customer_id: customer._id,
+          shop_id: shopId,
+          created_by: user.userId,
+          send_whatsapp: false,
+        });
+      }
+
+      invoiceDoc.invoice_date = parsedInvoiceDate;
+      invoiceDoc.customer_id = customer._id;
+      invoiceDoc.payment_status = finalPaymentStatus;
+      invoiceDoc.payment_mode = payment_mode || "CASH";
+      invoiceDoc.subtotal = finalTotal;
+      invoiceDoc.discount = 0;
+      invoiceDoc.old_item_exchange_price = 0;
+      invoiceDoc.tax = 0;
+      invoiceDoc.total_amount = finalTotal;
+      invoiceDoc.amount_paid = finalPaid;
+      invoiceDoc.amount_due = finalDue;
+      invoiceDoc.payments = paymentsList;
+      invoiceDoc.is_opening_due = openingDueFlag;
+      invoiceDoc.is_old_invoice = true;
+      invoiceDoc.bill_photo_url = bill_photo_url || null;
+      invoiceDoc.transaction_reference = transaction_reference || null;
+      if (bill_photo_url) {
+        invoiceDoc.extra_documents = [bill_photo_url];
+      }
+      invoiceDoc.notes = notes ? String(notes).trim() : (openingDueFlag ? "Opening Due (Purana Baaki)" : "Old Invoice Quick Entry");
+      invoiceDoc.services = openingDueFlag
+        ? [
+            {
+              product_name: "Opening Due (Purana Baaki)",
+              selling_price: finalDue,
+              quantity: 1,
+              notes: notes || "Purane register ka baaki hisaab",
+            },
+          ]
+        : [
+            {
+              product_name: finalProductName,
+              selling_price: finalTotal,
+              quantity: 1,
+              notes: notes || "",
+            },
+          ];
+
+      await invoiceDoc.save({ session });
+
+      // 8. Calculate warranty details
       const months =
         warranty_duration_months !== undefined &&
         warranty_duration_months !== null &&
@@ -3452,33 +3582,46 @@ export default class InvoiceController {
         warrantyEndDate.setMonth(warrantyEndDate.getMonth() + months);
       }
 
-      // 8. Create InvoiceItem
-      const finalProductName =
-        product_name && String(product_name).trim()
-          ? String(product_name).trim()
-          : "Old Invoice Product";
+      // 9. Save or Update InvoiceItem
+      let invoiceItem = null;
+      if (existingInvoice) {
+        invoiceItem = await InvoiceItem.findOne({
+          invoice_id: existingInvoice._id,
+          shop_id: shopId,
+          deleted_at: null,
+        }).session(session);
+      }
 
-      const invoiceItem = new InvoiceItem({
-        invoice_id: newInvoice._id,
-        shop_id: shopId,
-        item_type: "PRODUCT",
-        serial_number: serialUpper,
-        has_no_serial: isNoSerial,
-        product_name: finalProductName,
-        product_category: "OTHER",
-        selling_price: 0,
-        quantity: 1,
-        warranty_start_date: parsedInvoiceDate,
-        warranty_duration_months: months,
-        warranty_end_date: warrantyEndDate,
-        warranty_type: "STANDARD",
-        status: "ACTIVE",
-        notes: notes ? String(notes).trim() : "",
-      });
+      if (!invoiceItem) {
+        invoiceItem = new InvoiceItem({
+          invoice_id: invoiceDoc._id,
+          shop_id: shopId,
+          item_type: "PRODUCT",
+          quantity: 1,
+          status: "ACTIVE",
+        });
+      }
+
+      invoiceItem.serial_number = serialUpper;
+      invoiceItem.has_no_serial = isNoSerial;
+      invoiceItem.product_name = finalProductName;
+      if (company && String(company).trim()) {
+        invoiceItem.company = String(company).trim();
+      }
+      if (model_number && String(model_number).trim()) {
+        invoiceItem.model_number = String(model_number).trim();
+      }
+      invoiceItem.product_category = "OTHER";
+      invoiceItem.selling_price = finalTotal;
+      invoiceItem.warranty_start_date = parsedInvoiceDate;
+      invoiceItem.warranty_duration_months = months;
+      invoiceItem.warranty_end_date = warrantyEndDate;
+      invoiceItem.warranty_type = "STANDARD";
+      invoiceItem.notes = notes ? String(notes).trim() : "";
 
       await invoiceItem.save({ session });
 
-      // 9. Sync InventoryItem & audit log
+      // 10. Sync InventoryItem & audit log
       let invItem = await InventoryItem.findOne({
         shop_id: shopId,
         serial_number: serialUpper,
@@ -3490,7 +3633,7 @@ export default class InvoiceController {
       if (invItem) {
         invItem.status = "SOLD";
         invItem.sold_at = parsedInvoiceDate;
-        invItem.invoice_id = newInvoice._id;
+        invItem.invoice_id = invoiceDoc._id;
         invItem.invoice_item_id = invoiceItem._id;
         await invItem.save({ session });
       } else {
@@ -3500,7 +3643,7 @@ export default class InvoiceController {
           product_name: finalProductName,
           status: "SOLD",
           sold_at: parsedInvoiceDate,
-          invoice_id: newInvoice._id,
+          invoice_id: invoiceDoc._id,
           invoice_item_id: invoiceItem._id,
         });
         await invItem.save({ session });
@@ -3514,7 +3657,7 @@ export default class InvoiceController {
             user_id: user.userId,
             action: "STATUS_CHANGE",
             previous_state: { status: previousStatus },
-            new_state: { status: "SOLD", invoice_id: newInvoice._id },
+            new_state: { status: "SOLD", invoice_id: invoiceDoc._id },
             notes: `Quick historical entry for invoice ${finalInvoiceNumber}`,
           },
         ],
@@ -3529,14 +3672,20 @@ export default class InvoiceController {
       const warrantyStatus =
         months > 0 ? (isExpired ? "EXPIRED" : "ACTIVE") : "UNAVAILABLE";
 
-      return res.status(201).json({
+      return res.status(existingInvoice ? 200 : 201).json({
         success: true,
-        message: "Old invoice saved successfully",
+        message: existingInvoice ? "Old invoice updated successfully" : "Old invoice saved successfully",
         data: {
           invoice: {
-            _id: newInvoice._id,
-            invoice_number: newInvoice.invoice_number,
-            invoice_date: newInvoice.invoice_date,
+            _id: invoiceDoc._id,
+            invoice_number: invoiceDoc.invoice_number,
+            invoice_date: invoiceDoc.invoice_date,
+            payment_status: invoiceDoc.payment_status,
+            total_amount: invoiceDoc.total_amount,
+            amount_paid: invoiceDoc.amount_paid,
+            amount_due: invoiceDoc.amount_due,
+            is_opening_due: invoiceDoc.is_opening_due,
+            bill_photo_url: invoiceDoc.bill_photo_url,
           },
           customer: {
             _id: customer._id,
@@ -3547,6 +3696,8 @@ export default class InvoiceController {
             _id: invoiceItem._id,
             serial_number: invoiceItem.serial_number,
             product_name: invoiceItem.product_name,
+            company: invoiceItem.company,
+            model_number: invoiceItem.model_number,
           },
           warranty: {
             has_warranty: months > 0,

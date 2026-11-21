@@ -29,7 +29,7 @@ const invoiceSchema = new mongoose.Schema(
     },
     payment_status: {
       type: String,
-      enum: ["PAID", "PARTIAL", "UNPAID"],
+      enum: ["PAID", "PARTIAL", "UNPAID", "DETAILS_UNAVAILABLE"],
       default: "UNPAID",
     },
     payment_mode: {
@@ -40,12 +40,30 @@ const invoiceSchema = new mongoose.Schema(
         "UPI",
         "CARD",
         "BANK_TRANSFER",
+        "CHEQUE",
         "MIXED",
         "CREDIT",
         "ADVANCE",
         "ADVANCE_WALLET",
       ],
       default: "CASH",
+    },
+    is_old_invoice: {
+      type: Boolean,
+      default: false,
+    },
+    is_opening_due: {
+      type: Boolean,
+      default: false,
+    },
+    bill_photo_url: {
+      type: String,
+      default: null,
+    },
+    transaction_reference: {
+      type: String,
+      default: null,
+      trim: true,
     },
     emi: {
       type: new mongoose.Schema({

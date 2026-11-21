@@ -31,9 +31,13 @@ export const derivePaymentStatus = ({
   totalAmount = 0,
   fallbackStatus = "UNPAID",
 } = {}) => {
+  const normalizedFallback = String(fallbackStatus || "UNPAID").toUpperCase();
+  if (normalizedFallback === "DETAILS_UNAVAILABLE") {
+    return "DETAILS_UNAVAILABLE";
+  }
+
   const normalizedTotal = roundCurrency(Math.max(0, totalAmount));
   const normalizedPaid = roundCurrency(Math.max(0, amountPaid));
-  const normalizedFallback = String(fallbackStatus || "UNPAID").toUpperCase();
 
   if (normalizedTotal === 0) {
     return normalizedFallback === "UNPAID" ? "UNPAID" : "PAID";
@@ -47,7 +51,7 @@ export const derivePaymentStatus = ({
     return "PARTIAL";
   }
 
-  return ["PAID", "PARTIAL", "UNPAID"].includes(normalizedFallback)
+  return ["PAID", "PARTIAL", "UNPAID", "DETAILS_UNAVAILABLE"].includes(normalizedFallback)
     ? normalizedFallback
     : "UNPAID";
 };

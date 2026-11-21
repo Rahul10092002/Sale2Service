@@ -20,8 +20,14 @@ invoiceRouter.post("/", strictMutationRateLimiter, checkPermission("invoices_cre
   return invoiceController.createInvoice(req, res);
 });
 
-// Old invoice quick entry (minimal fields for warranty tracking)
+// Old invoice quick entry (minimal fields for warranty tracking & payment ledger)
 invoiceRouter.post("/old-entry", strictMutationRateLimiter, checkPermission("invoices_create"), (req, res) => {
+  return invoiceController.createOldInvoiceQuickEntry(req, res);
+});
+
+// Update old invoice quick entry
+invoiceRouter.put("/old-entry/:id", strictMutationRateLimiter, checkPermission("invoices_edit"), (req, res) => {
+  req.body.invoice_id = req.params.id;
   return invoiceController.createOldInvoiceQuickEntry(req, res);
 });
 

@@ -119,7 +119,10 @@ const paymentReceiptSchema = new mongoose.Schema(
 paymentReceiptSchema.index({ shop_id: 1, receipt_number: 1 }, { unique: true });
 paymentReceiptSchema.index(
   { shop_id: 1, idempotency_key: 1 },
-  { unique: true, sparse: true }
+  {
+    unique: true,
+    partialFilterExpression: { idempotency_key: { $type: "string" } },
+  }
 );
 paymentReceiptSchema.index({ shop_id: 1, customer_id: 1, payment_date: -1 });
 paymentReceiptSchema.index({ shop_id: 1, "allocations.invoice_id": 1 });

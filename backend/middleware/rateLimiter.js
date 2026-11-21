@@ -59,6 +59,6 @@ export const apiRateLimiter = ({
  */
 export const strictMutationRateLimiter = apiRateLimiter({
   windowMs: 10 * 1000, // 10 seconds window
-  max: 5, // Max 5 mutation submissions in 10 seconds
+  max: process.env.NODE_ENV === "development" ? 100 : 20, // Generous headroom in dev/test, 20 in prod
   message: "Slow down! You are submitting forms too quickly. Please wait a few seconds.",
 });

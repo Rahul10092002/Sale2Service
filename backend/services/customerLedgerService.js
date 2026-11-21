@@ -62,23 +62,32 @@ export class CustomerLedgerService {
     // A. Add Invoices as DEBIT events
     for (const inv of invoices) {
       let itemsSummary = "";
-      if (Array.isArray(inv.services) && inv.services.length > 0) {
+      if (inv.is_opening_due || (inv.notes && inv.notes.includes("Opening Due"))) {
+        itemsSummary = "Opening Due (Purana Baaki)";
+      } else if (Array.isArray(inv.services) && inv.services.length > 0) {
         itemsSummary = inv.services.map((s) => s.product_name).filter(Boolean).join(", ");
+      } else if (inv.notes && inv.notes !== "Old Invoice Quick Entry") {
+        itemsSummary = inv.notes;
       } else {
         itemsSummary = "Standard Invoice";
       }
 
-      const totalAmount = Number(inv.total_amount || 0);
+      const isUnavailable = inv.payment_status === "DETAILS_UNAVAILABLE";
+      const totalAmount = isUnavailable ? 0 : Number(inv.total_amount || 0);
       const excessCredit = Number(inv.excess_exchange_credit || 0);
 
       events.push({
         _id: `inv_${inv._id}`,
         entity_id: inv._id,
-        event_type: "INVOICE_CREATED",
+        event_type: isUnavailable
+          ? "WARRANTY_RECORD"
+          : inv.is_opening_due
+          ? "OPENING_DUE"
+          : "INVOICE_CREATED",
         category: "INVOICE",
         effective_date: new Date(inv.invoice_date || inv.createdAt),
         reference_number: inv.invoice_number,
-        description: itemsSummary,
+        description: isUnavailable ? `${itemsSummary} (Warranty Only - Details unavailable)` : itemsSummary,
         debit: totalAmount,
         credit: 0,
         excess_exchange_credit: excessCredit,
@@ -89,6 +98,9 @@ export class CustomerLedgerService {
           total_amount: totalAmount,
           amount_paid: Number(inv.amount_paid || 0),
           amount_due: Number(inv.amount_due || 0),
+          is_opening_due: Boolean(inv.is_opening_due),
+          is_details_unavailable: isUnavailable,
+          payment_status: inv.payment_status,
         },
         createdAt: inv.createdAt,
       });
@@ -250,6 +262,9 @@ export class CustomerLedgerService {
     const now = new Date();
 
     for (const inv of invoices) {
+      if (inv.payment_status === "DETAILS_UNAVAILABLE") {
+        continue;
+      }
       const t = Number(inv.total_amount || 0);
       const p = Number(inv.amount_paid || 0);
       const d = Number(inv.amount_due || 0);

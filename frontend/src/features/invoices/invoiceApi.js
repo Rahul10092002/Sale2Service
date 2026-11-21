@@ -55,16 +55,22 @@ export const invoiceApi = baseApi.injectEndpoints({
       transformResponse: (response) => response.data,
     }),
 
-    // Old invoice quick entry (minimal fields for warranty tracking)
+    // Old invoice quick entry (minimal fields for warranty tracking & payment ledger)
     createOldInvoiceQuickEntry: builder.mutation({
       query: (invoiceData) => ({
-        url: "/invoices/old-entry",
-        method: "POST",
+        url: invoiceData.invoice_id
+          ? `/invoices/old-entry/${invoiceData.invoice_id}`
+          : "/invoices/old-entry",
+        method: invoiceData.invoice_id ? "PUT" : "POST",
         body: invoiceData,
       }),
-      invalidatesTags: [
+      invalidatesTags: (result, error, invoiceData) => [
         { type: "Invoice", id: "LIST" },
         { type: "Customer", id: "LIST" },
+        { type: "Customer", id: "LEDGER_SUMMARY" },
+        ...(invoiceData?.customer_id
+          ? [{ type: "Customer", id: `${invoiceData.customer_id}-LEDGER` }]
+          : []),
         "DashboardSummary",
         "InvoiceStats",
       ],

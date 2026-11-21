@@ -26,6 +26,7 @@ const PrivateRoute = ({ children, allowedRoles = [], title }) => {
     const routeToTitle = {
       [ROUTES.DASHBOARD]: "Dashboard",
       [ROUTES.INVOICES]: "Invoices",
+      [ROUTES.OLD_INVOICE_ENTRY]: "Old Invoice Entry",
       [ROUTES.PRODUCTS]: "Products",
       [ROUTES.CUSTOMERS]: "Customers",
       [ROUTES.INVENTORY]: "Purchases",

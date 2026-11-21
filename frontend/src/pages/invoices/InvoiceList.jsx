@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Download,
   Coins,
+  History,
 } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { Button, Input, SelectField } from "../../components/ui/index.js";
@@ -627,12 +628,20 @@ const updateURL = (newState) => {
               </div>
             </div>
             {canCreate("invoices") && (
-              <Link to={`${ROUTES.INVOICES}/new`}>
-                <button className="flex items-center gap-2 px-4 py-1.5 bg-white dark:bg-dark-input border-2 border-blue-500 text-blue-500 dark:text-blue-400 rounded-md text-xs font-medium hover:bg-blue-50 dark:hover:bg-blue-900/20 hover:border-blue-600 hover:text-blue-600">
-                  <Plus className="w-4 h-4" />
-                  Create Invoice
-                </button>
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link to={ROUTES.OLD_INVOICE_ENTRY}>
+                  <button className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 rounded-md text-xs font-medium hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors">
+                    <History className="w-3.5 h-3.5" />
+                    Old Invoice Quick Entry
+                  </button>
+                </Link>
+                <Link to={`${ROUTES.INVOICES}/new`}>
+                  <button className="flex items-center gap-2 px-4 py-1.5 bg-white dark:bg-dark-input border-2 border-blue-500 text-blue-500 dark:text-blue-400 rounded-md text-xs font-medium hover:bg-blue-50 dark:hover:bg-blue-900/20 hover:border-blue-600 hover:text-blue-600">
+                    <Plus className="w-4 h-4" />
+                    Create Invoice
+                  </button>
+                </Link>
+              </div>
             )}
           </div>
           {/* Active Filter Chips */}

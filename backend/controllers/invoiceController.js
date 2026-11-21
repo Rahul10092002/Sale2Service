@@ -11,6 +11,7 @@ import { sendWhatsappMessageViaMSG91 } from "../config/msg91.js";
 import { InvoiceDocumentService } from "../services/invoiceDocumentService.js";
 import InvoiceCounter from "../models/InvoiceCounter.js";
 import InventoryItem from "../models/InventoryItem.js";
+import InventoryAuditLog from "../models/InventoryAuditLog.js";
 import Dealer from "../models/Dealer.js";
 import {
   buildInvoiceNumberPreview,
@@ -3224,6 +3225,325 @@ export default class InvoiceController {
         success: false,
         message: "Failed to generate invoice PDF preview",
         error: error.message,
+      });
+    }
+  }
+
+  /**
+   * Old Invoice Quick Entry
+   * Short and focused historical invoice creation for warranty tracking
+   * Exactly 4 mandatory fields: customer_name, mobile_number, serial_number, invoice_date
+   */
+  async createOldInvoiceQuickEntry(req, res) {
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    try {
+      const { user } = req;
+      const shopId = user.shopId;
+      const {
+        customer_name,
+        mobile_number,
+        serial_number,
+        invoice_date,
+        warranty_duration_months,
+        customer_id,
+        invoice_number,
+        product_name,
+        notes,
+      } = req.body;
+
+      // 1. Mandatory validation (Exactly 4 mandatory fields)
+      if (!customer_name || !String(customer_name).trim()) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(400).json({
+          success: false,
+          message: "Customer name is required",
+        });
+      }
+
+      if (!mobile_number || !String(mobile_number).trim()) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(400).json({
+          success: false,
+          message: "Customer mobile number is required",
+        });
+      }
+
+      if (!serial_number || !String(serial_number).trim()) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(400).json({
+          success: false,
+          message: "Product serial number is required",
+        });
+      }
+
+      if (!invoice_date) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(400).json({
+          success: false,
+          message: "Original invoice date is required",
+        });
+      }
+
+      const parsedInvoiceDate = new Date(invoice_date);
+      if (isNaN(parsedInvoiceDate.getTime())) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(400).json({
+          success: false,
+          message: "Invalid original invoice date",
+        });
+      }
+
+      // 2. Normalize and clean inputs
+      let cleanPhone = String(mobile_number).replace(/[^\d]/g, "").trim();
+      if (cleanPhone.startsWith("91") && cleanPhone.length === 12) {
+        cleanPhone = cleanPhone.substring(2);
+      } else if (cleanPhone.startsWith("0") && cleanPhone.length === 11) {
+        cleanPhone = cleanPhone.substring(1);
+      }
+
+      if (cleanPhone.length < 10) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(400).json({
+          success: false,
+          message: "Please enter a valid 10-digit mobile number",
+        });
+      }
+
+      const serialUpper = String(serial_number).trim().toUpperCase();
+
+      // 3. Check if serial number already exists in an active invoice item
+      const existingInvoiceItem = await InvoiceItem.findOne({
+        shop_id: shopId,
+        serial_number: serialUpper,
+        deleted_at: null,
+      }).session(session);
+
+      if (existingInvoiceItem) {
+        await session.abortTransaction();
+        session.endSession();
+        return res.status(400).json({
+          success: false,
+          message: `Serial number "${serialUpper}" is already registered in an invoice for this shop.`,
+        });
+      }
+
+      // 4. Resolve or create customer
+      let customer = null;
+      if (customer_id && mongoose.Types.ObjectId.isValid(customer_id)) {
+        customer = await Customer.findOne({
+          _id: customer_id,
+          shop_id: shopId,
+          deleted_at: null,
+        }).session(session);
+      }
+
+      if (!customer) {
+        // Look up by phone number
+        customer = await Customer.findOne({
+          shop_id: shopId,
+          whatsapp_number: { $in: [cleanPhone, `91${cleanPhone}`, `+91${cleanPhone}`] },
+          deleted_at: null,
+        }).session(session);
+      }
+
+      if (!customer) {
+        // Create new customer with mandatory minimal details
+        customer = new Customer({
+          full_name: String(customer_name).trim(),
+          whatsapp_number: cleanPhone,
+          address: {
+            line1: "N/A",
+          },
+          customer_type: "RETAIL",
+          shop_id: shopId,
+        });
+        await customer.save({ session });
+      } else if (!customer.full_name && customer_name) {
+        customer.full_name = String(customer_name).trim();
+        await customer.save({ session });
+      }
+
+      // 5. Determine invoice number
+      let finalInvoiceNumber = "";
+      if (invoice_number && String(invoice_number).trim()) {
+        const customNumber = String(invoice_number).trim();
+        const existingInv = await Invoice.findOne({
+          shop_id: shopId,
+          invoice_number: customNumber,
+          deleted_at: null,
+        }).session(session);
+
+        if (existingInv) {
+          await session.abortTransaction();
+          session.endSession();
+          return res.status(400).json({
+            success: false,
+            message: `Invoice number "${customNumber}" already exists. Please choose a unique invoice number or leave it blank to auto-generate.`,
+          });
+        }
+        finalInvoiceNumber = customNumber;
+      } else {
+        finalInvoiceNumber = await generateAuthoritativeInvoiceNumber(
+          shopId,
+          parsedInvoiceDate,
+          session,
+        );
+      }
+
+      // 6. Create Invoice
+      const newInvoice = new Invoice({
+        invoice_number: finalInvoiceNumber,
+        customer_id: customer._id,
+        shop_id: shopId,
+        invoice_date: parsedInvoiceDate,
+        payment_status: "PAID",
+        payment_mode: "CASH",
+        subtotal: 0,
+        discount: 0,
+        old_item_exchange_price: 0,
+        tax: 0,
+        total_amount: 0,
+        amount_paid: 0,
+        amount_due: 0,
+        created_by: user.userId,
+        send_whatsapp: false, // Never trigger automated WhatsApp dispatch for old historical bills
+        notes: notes ? String(notes).trim() : "Old Invoice Quick Entry",
+      });
+
+      await newInvoice.save({ session });
+
+      // 7. Calculate warranty details
+      const months =
+        warranty_duration_months !== undefined &&
+        warranty_duration_months !== null &&
+        String(warranty_duration_months).trim() !== ""
+          ? Math.max(0, parseInt(warranty_duration_months, 10) || 0)
+          : 0;
+
+      let warrantyEndDate = null;
+      if (months > 0) {
+        warrantyEndDate = new Date(parsedInvoiceDate);
+        warrantyEndDate.setMonth(warrantyEndDate.getMonth() + months);
+      }
+
+      // 8. Create InvoiceItem
+      const finalProductName =
+        product_name && String(product_name).trim()
+          ? String(product_name).trim()
+          : "Old Invoice Product";
+
+      const invoiceItem = new InvoiceItem({
+        invoice_id: newInvoice._id,
+        shop_id: shopId,
+        item_type: "PRODUCT",
+        serial_number: serialUpper,
+        has_no_serial: false,
+        product_name: finalProductName,
+        product_category: "OTHER",
+        selling_price: 0,
+        quantity: 1,
+        warranty_start_date: parsedInvoiceDate,
+        warranty_duration_months: months,
+        warranty_end_date: warrantyEndDate,
+        warranty_type: "STANDARD",
+        status: "ACTIVE",
+        notes: notes ? String(notes).trim() : "",
+      });
+
+      await invoiceItem.save({ session });
+
+      // 9. Sync InventoryItem & audit log
+      let invItem = await InventoryItem.findOne({
+        shop_id: shopId,
+        serial_number: serialUpper,
+        deleted_at: null,
+      }).session(session);
+
+      if (invItem) {
+        invItem.status = "SOLD";
+        invItem.sold_at = parsedInvoiceDate;
+        invItem.invoice_id = newInvoice._id;
+        invItem.invoice_item_id = invoiceItem._id;
+        await invItem.save({ session });
+      } else {
+        invItem = new InventoryItem({
+          shop_id: shopId,
+          serial_number: serialUpper,
+          product_name: finalProductName,
+          status: "SOLD",
+          sold_at: parsedInvoiceDate,
+          invoice_id: newInvoice._id,
+          invoice_item_id: invoiceItem._id,
+        });
+        await invItem.save({ session });
+      }
+
+      await InventoryAuditLog.create(
+        [
+          {
+            shop_id: shopId,
+            inventory_item_id: invItem._id,
+            serial_number: serialUpper,
+            action: "OLD_INVOICE_QUICK_ENTRY",
+            changed_by: user.userId,
+            details: `Quick historical entry for invoice ${finalInvoiceNumber}`,
+          },
+        ],
+        { session },
+      );
+
+      await session.commitTransaction();
+      session.endSession();
+
+      const now = new Date();
+      const isExpired = warrantyEndDate ? warrantyEndDate < now : false;
+      const warrantyStatus =
+        months > 0 ? (isExpired ? "EXPIRED" : "ACTIVE") : "UNAVAILABLE";
+
+      return res.status(201).json({
+        success: true,
+        message: "Old invoice saved successfully",
+        data: {
+          invoice: {
+            _id: newInvoice._id,
+            invoice_number: newInvoice.invoice_number,
+            invoice_date: newInvoice.invoice_date,
+          },
+          customer: {
+            _id: customer._id,
+            full_name: customer.full_name,
+            whatsapp_number: customer.whatsapp_number,
+          },
+          item: {
+            _id: invoiceItem._id,
+            serial_number: invoiceItem.serial_number,
+            product_name: invoiceItem.product_name,
+          },
+          warranty: {
+            has_warranty: months > 0,
+            duration_months: months,
+            start_date: parsedInvoiceDate,
+            end_date: warrantyEndDate,
+            is_expired: isExpired,
+            status: warrantyStatus,
+          },
+        },
+      });
+    } catch (error) {
+      await session.abortTransaction();
+      session.endSession();
+      console.error("Create old invoice quick entry error:", error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || "Failed to save old invoice quick entry",
       });
     }
   }

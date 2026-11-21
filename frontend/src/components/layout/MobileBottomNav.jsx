@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Trash2,
   X,
+  History,
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { ROUTES } from "../../utils/constants.js";
@@ -43,18 +44,18 @@ const primaryItems = [
     isExact: true,
   },
   {
+    icon: History,
+    label: "Old Entry",
+    path: ROUTES.OLD_INVOICE_ENTRY,
+    permission: "invoices_create",
+    isExact: true,
+  },
+  {
     icon: User,
     label: "Customers",
     path: ROUTES.CUSTOMERS,
     permission: "customers_view",
     matchPrefix: "/customers",
-  },
-  {
-    icon: Box,
-    label: "Products",
-    path: ROUTES.PRODUCTS,
-    permission: "products_view",
-    matchPrefix: "/products",
   },
   {
     icon: Table,
@@ -73,6 +74,7 @@ export default function MobileBottomNav() {
   const filteredItems = primaryItems.filter((item) => hasPermission(item.permission));
 
   const secondaryItems = [
+    { icon: Box, label: "Products", path: ROUTES.PRODUCTS, permission: "products_view" },
     { icon: ShieldCheck, label: "Warranty", path: ROUTES.WARRANTY, permission: "inventory_view" },
     { icon: Users, label: "Users", path: ROUTES.USERS, permission: "users_view" },
     { icon: Wrench, label: "Schedules", path: ROUTES.FESTIVAL_SCHEDULE, permission: "schedules_view" },
@@ -98,6 +100,11 @@ export default function MobileBottomNav() {
           const Icon = item.icon;
           const isActive = item.isExact
             ? location.pathname === item.path
+            : item.path === ROUTES.INVOICES
+            ? location.pathname === ROUTES.INVOICES ||
+              (location.pathname.startsWith("/invoices/") &&
+                location.pathname !== ROUTES.NEW_INVOICE &&
+                location.pathname !== ROUTES.OLD_INVOICE_ENTRY)
             : location.pathname === item.path ||
               (item.matchPrefix && location.pathname.startsWith(item.matchPrefix));
 

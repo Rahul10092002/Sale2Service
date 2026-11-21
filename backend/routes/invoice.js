@@ -20,6 +20,11 @@ invoiceRouter.post("/", strictMutationRateLimiter, checkPermission("invoices_cre
   return invoiceController.createInvoice(req, res);
 });
 
+// Old invoice quick entry (minimal fields for warranty tracking)
+invoiceRouter.post("/old-entry", strictMutationRateLimiter, checkPermission("invoices_create"), (req, res) => {
+  return invoiceController.createOldInvoiceQuickEntry(req, res);
+});
+
 // Get all invoices with pagination and filters
 invoiceRouter.get("/", checkPermission("invoices_view"), (req, res) =>
   invoiceController.getInvoices(req, res),

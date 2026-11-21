@@ -17,6 +17,7 @@ import Dashboard from "../pages/dashboard/Dashboard.jsx";
 import Users from "../pages/users/Users.jsx";
 import InvoiceList from "../pages/invoices/InvoiceList.jsx";
 import InvoiceGeneration from "../pages/invoices/InvoiceGeneration.jsx";
+import OldInvoiceQuickEntry from "../pages/invoices/OldInvoiceQuickEntry.jsx";
 import InvoiceView from "../pages/invoices/InvoiceView.jsx";
 import InvoiceEdit from "../pages/invoices/InvoiceEdit.jsx";
 import Customers from "../pages/customers/Customers.jsx";
@@ -149,6 +150,22 @@ const AppRoutes = () => {
         element={
           <PrivateRoute>
             <InvoiceGeneration />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path={ROUTES.OLD_INVOICE_ENTRY}
+        element={
+          <PrivateRoute>
+            <OldInvoiceQuickEntry />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path={`${ROUTES.INVOICES}/old-entry`}
+        element={
+          <PrivateRoute>
+            <OldInvoiceQuickEntry />
           </PrivateRoute>
         }
       />

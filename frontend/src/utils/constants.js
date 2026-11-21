@@ -34,6 +34,7 @@ export const ROUTES = {
   RECYCLE_BIN: "/recycle-bin",
   PRIVACY_POLICY: "/privacy-policy",
   NEW_INVOICE: "/invoices/new",
+  OLD_INVOICE_ENTRY: "/invoices/old-entry",
 };
 
 // API endpoints
@@ -82,6 +83,7 @@ export const API_ENDPOINTS = {
     GET_NEXT_NUMBER: "/invoices/next-number",
     CHECK_SERIAL: "/invoices/check-serial",
     SEARCH_CUSTOMER: "/invoices/search-customer",
+    OLD_ENTRY: "/invoices/old-entry",
   },
   PRODUCTS: {
     LIST: "/products",

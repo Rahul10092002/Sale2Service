@@ -153,8 +153,20 @@ const findMatchingInvoiceIds = async (shopId, searchRegex) => {
         const results = matchingInvoiceItems.map((item) => {
           const dealer = item.dealer_id ? dealerMap.get(String(item.dealer_id)) : null;
           const now = new Date();
-          const endDate = item.warranty_end_date ? new Date(item.warranty_end_date) : null;
-          const isExpired = endDate ? endDate < now : false;
+          const hasWarranty = Boolean(
+            item.warranty_end_date ||
+            (item.warranty_duration_months && Number(item.warranty_duration_months) > 0)
+          );
+          const duration = Number(item.warranty_duration_months || 0);
+          let endDate = null;
+          if (item.warranty_end_date) {
+            endDate = new Date(item.warranty_end_date);
+          } else if (hasWarranty && item.warranty_start_date && duration > 0) {
+            endDate = new Date(item.warranty_start_date);
+            endDate.setMonth(endDate.getMonth() + duration);
+          }
+          const isExpired = hasWarranty && endDate ? endDate < now : false;
+          const warrantyStatus = !hasWarranty ? "UNAVAILABLE" : isExpired ? "EXPIRED" : "ACTIVE";
 
           return {
             type: "LEGACY_OR_INVOICE_ITEM",
@@ -181,10 +193,12 @@ const findMatchingInvoiceIds = async (shopId, searchRegex) => {
               ? { name: item.purchase_source, is_retired: false }
               : null,
             warranty: {
-              start_date: item.warranty_start_date,
-              end_date: item.warranty_end_date,
-              duration_months: item.warranty_duration_months,
-              warranty_type: item.warranty_type,
+              has_warranty: hasWarranty,
+              status: warrantyStatus,
+              start_date: item.warranty_start_date || item.invoice_id?.invoice_date,
+              end_date: endDate,
+              duration_months: duration,
+              warranty_type: item.warranty_type || "STANDARD",
               is_expired: isExpired,
             },
           };
@@ -214,9 +228,25 @@ const findMatchingInvoiceIds = async (shopId, searchRegex) => {
 
         // Calculate warranty details
         const startDate = invoiceItem.warranty_start_date || invoice?.invoice_date || item.sold_at || item.createdAt;
-        const duration = invoiceItem.warranty_duration_months || product.warranty_duration_months || 12;
-        const endDate = invoiceItem.warranty_end_date || (startDate ? new Date(new Date(startDate).setMonth(new Date(startDate).getMonth() + duration)) : null);
-        const isExpired = endDate ? new Date(endDate) < new Date() : false;
+        const hasWarranty = Boolean(
+          invoiceItem.warranty_end_date ||
+          (invoiceItem.warranty_duration_months && Number(invoiceItem.warranty_duration_months) > 0) ||
+          (!invoiceItem._id && product.warranty_duration_months && Number(product.warranty_duration_months) > 0)
+        );
+        const duration = hasWarranty
+          ? Number(invoiceItem.warranty_duration_months || product.warranty_duration_months || 0)
+          : 0;
+        let endDate = null;
+        if (hasWarranty) {
+          if (invoiceItem.warranty_end_date) {
+            endDate = new Date(invoiceItem.warranty_end_date);
+          } else if (startDate && duration > 0) {
+            endDate = new Date(startDate);
+            endDate.setMonth(endDate.getMonth() + duration);
+          }
+        }
+        const isExpired = hasWarranty && endDate ? new Date(endDate) < new Date() : false;
+        const warrantyStatus = !hasWarranty ? "UNAVAILABLE" : isExpired ? "EXPIRED" : "ACTIVE";
 
         return {
           type: "INVENTORY_ITEM",
@@ -244,6 +274,8 @@ const findMatchingInvoiceIds = async (shopId, searchRegex) => {
               }
             : null,
           warranty: {
+            has_warranty: hasWarranty,
+            status: warrantyStatus,
             start_date: startDate,
             end_date: endDate,
             duration_months: duration,

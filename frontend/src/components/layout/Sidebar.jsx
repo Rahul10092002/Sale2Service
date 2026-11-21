@@ -12,6 +12,7 @@ import {
   Table,
   ShieldCheck,
   Trash2,
+  History,
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { ROUTES } from "../../utils/constants.js";
@@ -46,6 +47,13 @@ const navItems = [
     icon: <Receipt className="w-4 h-4" />,
     path: ROUTES.INVOICES,
     permission: "invoices_view",
+  },
+  {
+    key: "old-invoice-entry",
+    label: "Old Invoice Entry",
+    icon: <History className="w-4 h-4 text-amber-500" />,
+    path: ROUTES.OLD_INVOICE_ENTRY,
+    permission: "invoices_create",
   },
   {
     key: "customers",

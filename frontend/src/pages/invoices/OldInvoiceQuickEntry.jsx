@@ -53,6 +53,7 @@ const OldInvoiceQuickEntry = () => {
   const [serialStatus, setSerialStatus] = useState(null); // 'valid' | 'duplicate' | null
   const [serialWarning, setSerialWarning] = useState("");
   const [showScanner, setShowScanner] = useState(false);
+  const [hasNoSerial, setHasNoSerial] = useState(false);
 
   // UI state
   const [showOptionalFields, setShowOptionalFields] = useState(false);
@@ -72,7 +73,11 @@ const OldInvoiceQuickEntry = () => {
   useEffect(() => {
     const querySerial = searchParams.get("serial");
     if (querySerial) {
-      setSerialNumber(querySerial.trim().toUpperCase());
+      const upper = querySerial.trim().toUpperCase();
+      setSerialNumber(upper);
+      if (upper.startsWith("NS-")) {
+        setHasNoSerial(true);
+      }
     }
   }, [searchParams]);
 
@@ -156,6 +161,12 @@ const OldInvoiceQuickEntry = () => {
 
   // Serial check on blur or change
   const handleSerialBlur = async () => {
+    if (hasNoSerial || (serialNumber && serialNumber.startsWith("NS-"))) {
+      setSerialStatus(null);
+      setSerialWarning("");
+      return;
+    }
+
     const cleanSerial = serialNumber.trim().toUpperCase();
     if (!cleanSerial) {
       setSerialStatus(null);
@@ -231,7 +242,7 @@ const OldInvoiceQuickEntry = () => {
       newErrors.customerName = "Customer name is required";
     }
 
-    if (!serialNumber.trim()) {
+    if (!hasNoSerial && !serialNumber.trim()) {
       newErrors.serialNumber = "Product serial number is required";
     }
 
@@ -248,10 +259,19 @@ const OldInvoiceQuickEntry = () => {
     if (!validate()) return;
 
     try {
+      const isNoSerial = Boolean(
+        hasNoSerial || (serialNumber && serialNumber.startsWith("NS-")),
+      );
+      const autoSerial = isNoSerial
+        ? serialNumber ||
+          `NS-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`
+        : serialNumber.trim().toUpperCase();
+
       const payload = {
         customer_name: customerName.trim(),
         mobile_number: mobileNumber.trim(),
-        serial_number: serialNumber.trim().toUpperCase(),
+        serial_number: autoSerial,
+        has_no_serial: isNoSerial,
         invoice_date: invoiceDate,
         warranty_duration_months: warrantyMonths ? Number(warrantyMonths) : 0,
         customer_id: selectedCustomerId || undefined,
@@ -268,6 +288,7 @@ const OldInvoiceQuickEntry = () => {
       if (addAnother) {
         // Clear product fields while keeping customer for convenient batch entry
         setSerialNumber("");
+        setHasNoSerial(false);
         setSerialStatus(null);
         setSerialWarning("");
         setPaperInvoiceNumber("");
@@ -285,6 +306,7 @@ const OldInvoiceQuickEntry = () => {
     setCustomerName("");
     setMobileNumber("");
     setSerialNumber("");
+    setHasNoSerial(false);
     setInvoiceDate("");
     setWarrantyMonths("");
     setPaperInvoiceNumber("");
@@ -558,68 +580,111 @@ const OldInvoiceQuickEntry = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Field 3: Product Serial Number */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                  Product Serial Number <span className="text-rose-500 font-bold">*</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                      <Tag className="w-4 h-4" />
-                    </div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Product Serial Number {!hasNoSerial && <span className="text-rose-500 font-bold">*</span>}
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">
                     <input
-                      type="text"
-                      placeholder="e.g. EXD150AH9842"
-                      value={serialNumber}
+                      type="checkbox"
+                      checked={Boolean(hasNoSerial || (serialNumber && serialNumber.startsWith("NS-")))}
                       onChange={(e) => {
-                        setSerialNumber(e.target.value.toUpperCase());
-                        setSerialStatus(null);
-                        setSerialWarning("");
-                        if (errors.serialNumber) {
-                          setErrors((prev) => ({ ...prev, serialNumber: "" }));
+                        const checked = e.target.checked;
+                        if (checked) {
+                          const autoSerial = `NS-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+                          setHasNoSerial(true);
+                          setSerialNumber(autoSerial);
+                          setSerialStatus("valid");
+                          setSerialWarning("");
+                          if (errors.serialNumber) {
+                            setErrors((prev) => ({ ...prev, serialNumber: "" }));
+                          }
+                        } else {
+                          setHasNoSerial(false);
+                          setSerialNumber("");
+                          setSerialStatus(null);
+                          setSerialWarning("");
                         }
                       }}
-                      onBlur={handleSerialBlur}
-                      className={`w-full pl-9 pr-8 py-2 text-xs font-mono uppercase rounded-xl border bg-white dark:bg-dark-input text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 transition-all ${
-                        serialStatus === "duplicate" || errors.serialNumber
-                          ? "border-rose-400 focus:ring-rose-400"
-                          : serialStatus === "valid"
-                          ? "border-emerald-400 focus:ring-emerald-400"
-                          : "border-slate-300 dark:border-dark-border focus:ring-blue-500"
-                      }`}
+                      className="w-3.5 h-3.5 text-indigo-600 rounded border-slate-300 dark:border-dark-border focus:ring-indigo-500 cursor-pointer"
                     />
-                    {serialStatus === "valid" && (
-                      <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-emerald-500">
-                        <CheckCircle2 className="w-4 h-4" />
-                      </div>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowScanner(true)}
-                    title="Scan serial barcode / QR code with camera"
-                    className="shrink-0 h-[38px] px-3 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-xs transition-transform active:scale-95 cursor-pointer"
-                    aria-label="Scan serial barcode with camera"
-                  >
-                    <ScanLine className="w-4 h-4" />
-                    <span>Scan</span>
-                  </button>
+                    <span>No Serial Number</span>
+                  </label>
                 </div>
-                {errors.serialNumber && (
+
+                {hasNoSerial || (serialNumber && serialNumber.startsWith("NS-")) ? (
+                  <div className="h-[38px] px-3 bg-slate-100 dark:bg-dark-input/80 border border-slate-200 dark:border-dark-border rounded-xl flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 font-medium">
+                    <span className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200">
+                      <span className="w-2 h-2 rounded-full bg-slate-400"></span>
+                      No Serial Number
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      (Ref: {serialNumber || "Auto-assigned"})
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                        <Tag className="w-4 h-4" />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="e.g. EXD150AH9842"
+                        value={serialNumber}
+                        onChange={(e) => {
+                          setSerialNumber(e.target.value.toUpperCase());
+                          setSerialStatus(null);
+                          setSerialWarning("");
+                          if (errors.serialNumber) {
+                            setErrors((prev) => ({ ...prev, serialNumber: "" }));
+                          }
+                        }}
+                        onBlur={handleSerialBlur}
+                        className={`w-full pl-9 pr-8 py-2 text-xs font-mono uppercase rounded-xl border bg-white dark:bg-dark-input text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 transition-all ${
+                          serialStatus === "duplicate" || errors.serialNumber
+                            ? "border-rose-400 focus:ring-rose-400"
+                            : serialStatus === "valid"
+                            ? "border-emerald-400 focus:ring-emerald-400"
+                            : "border-slate-300 dark:border-dark-border focus:ring-blue-500"
+                        }`}
+                      />
+                      {serialStatus === "valid" && (
+                        <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-emerald-500">
+                          <CheckCircle2 className="w-4 h-4" />
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowScanner(true)}
+                      title="Scan serial barcode / QR code with camera"
+                      className="shrink-0 h-[38px] px-3 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-xs transition-transform active:scale-95 cursor-pointer"
+                      aria-label="Scan serial barcode with camera"
+                    >
+                      <ScanLine className="w-4 h-4" />
+                      <span>Scan</span>
+                    </button>
+                  </div>
+                )}
+                {errors.serialNumber && !hasNoSerial && (
                   <p className="text-[11px] text-rose-500 mt-1">{errors.serialNumber}</p>
                 )}
-                {serialWarning && (
+                {serialWarning && !hasNoSerial && (
                   <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1 flex items-center gap-1 font-medium">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     <span>{serialWarning}</span>
                   </p>
                 )}
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Camera se barcode/QR scan karein ya manually enter/edit karein.
+                  {hasNoSerial
+                    ? "Dummy serial auto-generate ho gaya hai. Bill save hone par yeh reference use hoga."
+                    : "Camera se barcode/QR scan karein ya manually enter/edit karein."}
                 </p>
 
                 {/* Barcode / QR Scanner Modal */}
-                {showScanner && (
+                {showScanner && !hasNoSerial && (
                   <SerialScanner
                     onScan={(value) => {
                       const upper = (value || "").toUpperCase().trim();

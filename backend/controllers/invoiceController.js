@@ -3245,6 +3245,7 @@ export default class InvoiceController {
         customer_name,
         mobile_number,
         serial_number,
+        has_no_serial,
         invoice_date,
         warranty_duration_months,
         customer_id,
@@ -3253,7 +3254,13 @@ export default class InvoiceController {
         notes,
       } = req.body;
 
-      // 1. Mandatory validation (Exactly 4 mandatory fields)
+      const isNoSerial = Boolean(
+        has_no_serial ||
+          (serial_number &&
+            String(serial_number).trim().toUpperCase().startsWith("NS-")),
+      );
+
+      // 1. Mandatory validation
       if (!customer_name || !String(customer_name).trim()) {
         await session.abortTransaction();
         session.endSession();
@@ -3272,7 +3279,7 @@ export default class InvoiceController {
         });
       }
 
-      if (!serial_number || !String(serial_number).trim()) {
+      if (!isNoSerial && (!serial_number || !String(serial_number).trim())) {
         await session.abortTransaction();
         session.endSession();
         return res.status(400).json({
@@ -3317,22 +3324,33 @@ export default class InvoiceController {
         });
       }
 
-      const serialUpper = String(serial_number).trim().toUpperCase();
+      // Generate or normalize serial number
+      let serialUpper = "";
+      if (isNoSerial) {
+        serialUpper =
+          serial_number && String(serial_number).trim()
+            ? String(serial_number).trim().toUpperCase()
+            : `NS-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      } else {
+        serialUpper = String(serial_number).trim().toUpperCase();
+      }
 
-      // 3. Check if serial number already exists in an active invoice item
-      const existingInvoiceItem = await InvoiceItem.findOne({
-        shop_id: shopId,
-        serial_number: serialUpper,
-        deleted_at: null,
-      }).session(session);
+      // 3. Check if serial number already exists in an active invoice item (skip for dummy NS- non-serialized items)
+      if (!isNoSerial) {
+        const existingInvoiceItem = await InvoiceItem.findOne({
+          shop_id: shopId,
+          serial_number: serialUpper,
+          deleted_at: null,
+        }).session(session);
 
-      if (existingInvoiceItem) {
-        await session.abortTransaction();
-        session.endSession();
-        return res.status(400).json({
-          success: false,
-          message: `Serial number "${serialUpper}" is already registered in an invoice for this shop.`,
-        });
+        if (existingInvoiceItem) {
+          await session.abortTransaction();
+          session.endSession();
+          return res.status(400).json({
+            success: false,
+            message: `Serial number "${serialUpper}" is already registered in an invoice for this shop.`,
+          });
+        }
       }
 
       // 4. Resolve or create customer
@@ -3445,7 +3463,7 @@ export default class InvoiceController {
         shop_id: shopId,
         item_type: "PRODUCT",
         serial_number: serialUpper,
-        has_no_serial: false,
+        has_no_serial: isNoSerial,
         product_name: finalProductName,
         product_category: "OTHER",
         selling_price: 0,
@@ -3466,6 +3484,8 @@ export default class InvoiceController {
         serial_number: serialUpper,
         deleted_at: null,
       }).session(session);
+
+      const previousStatus = invItem?.status || "IN_STOCK";
 
       if (invItem) {
         invItem.status = "SOLD";
@@ -3491,10 +3511,11 @@ export default class InvoiceController {
           {
             shop_id: shopId,
             inventory_item_id: invItem._id,
-            serial_number: serialUpper,
-            action: "OLD_INVOICE_QUICK_ENTRY",
-            changed_by: user.userId,
-            details: `Quick historical entry for invoice ${finalInvoiceNumber}`,
+            user_id: user.userId,
+            action: "STATUS_CHANGE",
+            previous_state: { status: previousStatus },
+            new_state: { status: "SOLD", invoice_id: newInvoice._id },
+            notes: `Quick historical entry for invoice ${finalInvoiceNumber}`,
           },
         ],
         { session },

@@ -46,8 +46,8 @@ backend/
 ### 1. Service Reminders
 
 - **Upcoming Services**: 3 days and 1 day before scheduled service
-- **Missed Services**: Services past due date
-- **Template**: `service_reminder`, `service_missed_v1`
+- **Service Today**: Reminder on the scheduled service date
+- **Template**: `service_reminder` for upcoming/today reminders only. Late-service and follow-up notifications are not configured and are skipped without provider requests.
 
 ### 2. Warranty Reminders
 

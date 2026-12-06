@@ -1,0 +1,15 @@
+import { useNavigate } from 'react-router-dom';
+import { CalendarDays, ChevronRight } from 'lucide-react';
+import { usePermissions } from '../../hooks/usePermissions.js';
+import { money, stamp } from '../../pages/rentals/rentalUtils.js';
+
+export function RentalAccountSummary({ customerId, summary }) {
+  const navigate = useNavigate(), { hasPermission } = usePermissions();
+  if (!summary?.rental_bookings) return null;
+  return <section className="bg-white dark:bg-dark-card border border-gray-200 dark:border-dark-border rounded-xl shadow-xs p-3 sm:p-4 space-y-3 mb-3"><div className="flex items-center gap-2"><CalendarDays size={17} className="text-blue-600" /><h2 className="text-sm font-semibold">Rentals in this customer account</h2></div><div className="grid grid-cols-2 lg:grid-cols-4 gap-2">{[['Rental rent due', summary.rental_due], ['Rental security held', summary.rental_deposit_held], ['Rental refund payable', summary.rental_refund_due], ['Invoice + rental dues', summary.combined_due]].map(([label, amount]) => <div className="min-w-0 bg-slate-50 dark:bg-dark-input rounded-lg p-3" key={label}><p className="text-[11px] text-slate-500">{label}</p><strong className="block text-sm mt-1 break-words">{money(amount)}</strong></div>)}</div><p className="text-[11px] text-slate-500">Invoice dues: {money(summary.total_due)} · Rental dues: {money(summary.rental_due)} · Rental advance credit: {money(summary.rental_advance_credit)}. Security is held separately and does not pay an invoice automatically.</p>{hasPermission('rentals_view') && <button className="min-h-11 inline-flex items-center gap-1 text-xs font-semibold text-blue-600" onClick={() => navigate(`/rentals?tab=bookings&customer_id=${customerId}`)}>View bookings, collect rent or settle a deposit<ChevronRight size={15} /></button>}</section>;
+}
+export function RentalPaymentList({ entries = [] }) {
+  const navigate = useNavigate(), { hasPermission } = usePermissions();
+  if (!entries.length) return null;
+  return <section className="p-3 sm:p-4 space-y-3 border-b border-slate-200 dark:border-dark-border"><h3 className="text-sm font-semibold">Rental payments & security</h3><p className="text-[11px] text-slate-500">Shown alongside invoice receipts. Refunds are outgoing payments; security deposits are separate from rent.</p>{entries.map(e => <div key={e._id} className={`border border-gray-200 dark:border-dark-border rounded-lg p-3 text-xs space-y-1 ${e.reversed_at ? 'opacity-60' : ''}`}><div className="flex justify-between gap-2"><strong className="min-w-0 break-words">{e.type.replaceAll('_', ' ')}</strong><strong className="shrink-0">{money(e.amount)}</strong></div><p className="text-slate-500 break-words">{e.receipt_number} · {e.booking_number}</p><p className="text-slate-500">{stamp(e.occurred_at)} · {e.payment_method}</p><p className="break-words">{e.notes}</p>{e.reversed_at && <p className="text-red-600">Reversed: {e.reversal_reason}</p>}{hasPermission('rentals_view') && <button className="min-h-11 text-blue-600 font-semibold" onClick={() => navigate(`/rentals/bookings/${e.booking_id}`)}>Open rental booking →</button>}</div>)}</section>;
+}

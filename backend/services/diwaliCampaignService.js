@@ -3,6 +3,7 @@ import axios from "axios";
 import mongoose from "mongoose";
 import Customer from "../models/Customer.js";
 import Shop from "../models/Shop.js";
+import { getWhatsAppPolicy } from './whatsappPolicyService.js';
 import { DiwaliCampaign, DiwaliRecipient, DiwaliAttempt } from "../models/DiwaliCampaign.js";
 import { DIWALI_SHOP_ID, DIWALI_CAMPAIGN_ID, DIWALI_TEMPLATE, DIWALI_INITIAL_DEADLINE, campaignDeadlineReached, normalizeCampaignPhone, deliveryStatus, isThrottle, allowedPreviousStatuses } from "../../shared/diwaliCampaign.js";
 
@@ -141,6 +142,11 @@ export async function processCampaignTick() {
   { $set: { lease_until: new Date(Date.now() + leaseMs), lease_token: token } }, { new: true }).lean();
   if (!campaign) return;
   try {
+    const permission = await getWhatsAppPolicy(shopId, true);
+    if (!permission.allowed) {
+      await DiwaliCampaign.updateOne({ ...campaignQuery, lease_token: token }, { $set: { state: 'PAUSED', reason: permission.message } });
+      return;
+    }
     if (campaignDeadlineReached(campaign)) {
       await DiwaliCampaign.updateOne({ ...campaignQuery, lease_token: token }, { $set: { state: "PAUSED", reason: "Sending cutoff reached. Remaining recipients stay queued. Choose a new cutoff and resume manually; no automatic next-day sending." } });
       return;
@@ -185,6 +191,13 @@ export async function processCampaignTick() {
       const stopped = { status: "FAILED", reason: "Not submitted: sending cutoff reached, campaign paused or worker lease expired before sending" };
       await DiwaliAttempt.updateOne({ _id: attemptId, ...campaignScope, status: "SENDING" }, { $set: stopped });
       await DiwaliRecipient.updateOne({ _id: recipient._id, ...campaignScope, latest_attempt: attemptId, status: "SENDING" }, { $set: stopped });
+      return;
+    }
+    const latestPermission = await getWhatsAppPolicy(shopId, true);
+    if (!latestPermission.allowed) {
+      await DiwaliAttempt.updateOne({ _id: attemptId, ...campaignScope, status: 'SENDING' }, { $set: { status: 'FAILED', reason: `Not submitted: ${latestPermission.message}` } });
+      await DiwaliRecipient.updateOne({ _id: recipient._id, ...campaignScope, latest_attempt: attemptId, status: 'SENDING' }, { $set: { status: 'QUEUED', reason: latestPermission.message } });
+      await DiwaliCampaign.updateOne({ ...campaignQuery, lease_token: token }, { $set: { state: 'PAUSED', reason: latestPermission.message } });
       return;
     }
     let status = "UNKNOWN", reason = "", response, throttled = false, requestBlocked = false, retryAfterMs = 0;

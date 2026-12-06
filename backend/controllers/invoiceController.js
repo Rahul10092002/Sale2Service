@@ -800,10 +800,10 @@ export default class InvoiceController {
               url: mediaUrl,
               filename: `Invoice-${invoiceNumber}.pdf`,
             };
-            await sendWhatsappMessageViaMSG91(msgConfig);
+            const whatsappResult = await sendWhatsappMessageViaMSG91(msgConfig);
 
             // Mark invoice as sent successfully via WhatsApp
-            await Invoice.findByIdAndUpdate(newInvoice._id, {
+            if (!whatsappResult?.skipped) await Invoice.findByIdAndUpdate(newInvoice._id, {
               whatsapp_sent: true,
               whatsapp_sent_at: new Date(),
               pdf_error: null,
@@ -1089,6 +1089,7 @@ export default class InvoiceController {
 
       // Use MSG91 sender
       const sendResp = await sendWhatsappMessageViaMSG91(msgConfig);
+      if (sendResp?.skipped) return res.status(409).json({ success: false, skipped: true, message: sendResp.message, error_code: sendResp.code });
 
       if (!sendResp) {
         return res
@@ -1599,10 +1600,16 @@ export default class InvoiceController {
                   isActive: 1,
 
                   customer_id: {
-                    _id: "$customer_id._id",
-                    full_name: "$customer_id.full_name",
-                    whatsapp_number: "$customer_id.whatsapp_number",
-                    customer_type: "$customer_id.customer_type",
+                    $cond: {
+                      if: { $ifNull: ["$customer_id._id", false] },
+                      then: {
+                        _id: "$customer_id._id",
+                        full_name: "$customer_id.full_name",
+                        whatsapp_number: "$customer_id.whatsapp_number",
+                        customer_type: "$customer_id.customer_type",
+                      },
+                      else: null,
+                    },
                   },
 
                   created_by: {
@@ -3244,6 +3251,7 @@ export default class InvoiceController {
       const {
         customer_name,
         mobile_number,
+        skip_customer,
         serial_number,
         has_no_serial,
         invoice_date,
@@ -3274,23 +3282,30 @@ export default class InvoiceController {
             String(serial_number).trim().toUpperCase().startsWith("NS-")),
       );
 
-      // 1. Mandatory validation (Strictly 4 mandatory fields)
-      if (!customer_name || !String(customer_name).trim()) {
-        await session.abortTransaction();
-        session.endSession();
-        return res.status(400).json({
-          success: false,
-          message: "Customer name is required",
-        });
-      }
+      const isSkipCustomer = Boolean(
+        skip_customer ||
+          (!customer_name && !mobile_number && !customer_id),
+      );
 
-      if (!mobile_number || !String(mobile_number).trim()) {
-        await session.abortTransaction();
-        session.endSession();
-        return res.status(400).json({
-          success: false,
-          message: "Customer mobile number is required",
-        });
+      // 1. Mandatory validation
+      if (!isSkipCustomer) {
+        if (!customer_name || !String(customer_name).trim()) {
+          await session.abortTransaction();
+          session.endSession();
+          return res.status(400).json({
+            success: false,
+            message: "Customer name is required",
+          });
+        }
+
+        if (!mobile_number || !String(mobile_number).trim()) {
+          await session.abortTransaction();
+          session.endSession();
+          return res.status(400).json({
+            success: false,
+            message: "Customer mobile number is required",
+          });
+        }
       }
 
       if (!isNoSerial && (!serial_number || !String(serial_number).trim())) {
@@ -3322,20 +3337,23 @@ export default class InvoiceController {
       }
 
       // 2. Normalize and clean inputs
-      let cleanPhone = String(mobile_number).replace(/[^\d]/g, "").trim();
-      if (cleanPhone.startsWith("91") && cleanPhone.length === 12) {
-        cleanPhone = cleanPhone.substring(2);
-      } else if (cleanPhone.startsWith("0") && cleanPhone.length === 11) {
-        cleanPhone = cleanPhone.substring(1);
-      }
+      let cleanPhone = "";
+      if (!isSkipCustomer && mobile_number) {
+        cleanPhone = String(mobile_number).replace(/[^\d]/g, "").trim();
+        if (cleanPhone.startsWith("91") && cleanPhone.length === 12) {
+          cleanPhone = cleanPhone.substring(2);
+        } else if (cleanPhone.startsWith("0") && cleanPhone.length === 11) {
+          cleanPhone = cleanPhone.substring(1);
+        }
 
-      if (cleanPhone.length < 10) {
-        await session.abortTransaction();
-        session.endSession();
-        return res.status(400).json({
-          success: false,
-          message: "Please enter a valid 10-digit mobile number",
-        });
+        if (cleanPhone.length < 10) {
+          await session.abortTransaction();
+          session.endSession();
+          return res.status(400).json({
+            success: false,
+            message: "Please enter a valid 10-digit mobile number",
+          });
+        }
       }
 
       // Generate or normalize serial number
@@ -3382,40 +3400,42 @@ export default class InvoiceController {
         }
       }
 
-      // 4. Resolve or create customer
+      // 4. Resolve or create customer (only if customer details are provided)
       let customer = null;
-      if (customer_id && mongoose.Types.ObjectId.isValid(customer_id)) {
-        customer = await Customer.findOne({
-          _id: customer_id,
-          shop_id: shopId,
-          deleted_at: null,
-        }).session(session);
-      }
+      if (!isSkipCustomer) {
+        if (customer_id && mongoose.Types.ObjectId.isValid(customer_id)) {
+          customer = await Customer.findOne({
+            _id: customer_id,
+            shop_id: shopId,
+            deleted_at: null,
+          }).session(session);
+        }
 
-      if (!customer) {
-        // Look up by phone number
-        customer = await Customer.findOne({
-          shop_id: shopId,
-          whatsapp_number: { $in: [cleanPhone, `91${cleanPhone}`, `+91${cleanPhone}`] },
-          deleted_at: null,
-        }).session(session);
-      }
+        if (!customer && cleanPhone) {
+          // Look up by phone number
+          customer = await Customer.findOne({
+            shop_id: shopId,
+            whatsapp_number: { $in: [cleanPhone, `91${cleanPhone}`, `+91${cleanPhone}`] },
+            deleted_at: null,
+          }).session(session);
+        }
 
-      if (!customer) {
-        // Create new customer with mandatory minimal details
-        customer = new Customer({
-          full_name: String(customer_name).trim(),
-          whatsapp_number: cleanPhone,
-          address: {
-            line1: "N/A",
-          },
-          customer_type: "RETAIL",
-          shop_id: shopId,
-        });
-        await customer.save({ session });
-      } else if (!customer.full_name && customer_name) {
-        customer.full_name = String(customer_name).trim();
-        await customer.save({ session });
+        if (!customer && customer_name) {
+          // Create new customer with mandatory minimal details
+          customer = new Customer({
+            full_name: String(customer_name).trim(),
+            whatsapp_number: cleanPhone,
+            address: {
+              line1: "N/A",
+            },
+            customer_type: "RETAIL",
+            shop_id: shopId,
+          });
+          await customer.save({ session });
+        } else if (customer && !customer.full_name && customer_name) {
+          customer.full_name = String(customer_name).trim();
+          await customer.save({ session });
+        }
       }
 
       // 5. Determine invoice number
@@ -3521,7 +3541,7 @@ export default class InvoiceController {
       if (!invoiceDoc) {
         invoiceDoc = new Invoice({
           invoice_number: finalInvoiceNumber,
-          customer_id: customer._id,
+          customer_id: customer ? customer._id : null,
           shop_id: shopId,
           created_by: user.userId,
           send_whatsapp: false,
@@ -3529,7 +3549,7 @@ export default class InvoiceController {
       }
 
       invoiceDoc.invoice_date = parsedInvoiceDate;
-      invoiceDoc.customer_id = customer._id;
+      invoiceDoc.customer_id = customer ? customer._id : null;
       invoiceDoc.payment_status = finalPaymentStatus;
       invoiceDoc.payment_mode = payment_mode || "CASH";
       invoiceDoc.subtotal = finalTotal;
@@ -3687,11 +3707,13 @@ export default class InvoiceController {
             is_opening_due: invoiceDoc.is_opening_due,
             bill_photo_url: invoiceDoc.bill_photo_url,
           },
-          customer: {
-            _id: customer._id,
-            full_name: customer.full_name,
-            whatsapp_number: customer.whatsapp_number,
-          },
+          customer: customer
+            ? {
+                _id: customer._id,
+                full_name: customer.full_name,
+                whatsapp_number: customer.whatsapp_number,
+              }
+            : null,
           item: {
             _id: invoiceItem._id,
             serial_number: invoiceItem.serial_number,

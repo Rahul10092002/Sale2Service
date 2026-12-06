@@ -30,6 +30,7 @@ export const customerApi = baseApi.injectEndpoints({
         params: params || {},
       }),
       providesTags: (result, error, { id }) => [
+        'Rental',
         { type: "Customer", id: `${id}-LEDGER` },
         { type: "Invoice", id: "LIST" },
       ],

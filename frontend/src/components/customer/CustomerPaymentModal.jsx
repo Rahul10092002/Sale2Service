@@ -88,7 +88,7 @@ function CustomerPaymentModalContent({
 
     if (Array.isArray(ledgerEntries) && ledgerEntries.length > 0) {
       return ledgerEntries
-        .filter((e) => (e.invoice_balance || 0) > 0 && !e.is_advance)
+        .filter((e) => (e.invoice_balance || 0) > 0 && !e.is_advance && e.meta?.source !== 'RENTAL')
         .map((e) => ({
           _id: String(e._id),
           invoice_number: e.invoice_number,

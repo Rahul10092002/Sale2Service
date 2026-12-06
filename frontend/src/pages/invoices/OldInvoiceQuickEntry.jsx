@@ -83,7 +83,8 @@ const OldInvoiceQuickEntry = () => {
       skip: !editInvoiceId,
     });
 
-  // 4 Mandatory Fields
+  // Mandatory Fields
+  const [skipCustomer, setSkipCustomer] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const [mobileNumber, setMobileNumber] = useState("");
   const [serialNumber, setSerialNumber] = useState("");
@@ -160,10 +161,19 @@ const OldInvoiceQuickEntry = () => {
         editInvoiceData.items?.[0] ||
         {};
 
-      setCustomerName(inv.customer_id?.full_name || "");
-      setMobileNumber(inv.customer_id?.whatsapp_number || "");
-      setSelectedCustomerId(inv.customer_id?._id || null);
-      setCustomerSearchStatus("found");
+      if (!inv.customer_id) {
+        setSkipCustomer(true);
+        setCustomerName("");
+        setMobileNumber("");
+        setSelectedCustomerId(null);
+        setCustomerSearchStatus(null);
+      } else {
+        setSkipCustomer(false);
+        setCustomerName(inv.customer_id?.full_name || "");
+        setMobileNumber(inv.customer_id?.whatsapp_number || "");
+        setSelectedCustomerId(inv.customer_id?._id || null);
+        setCustomerSearchStatus("found");
+      }
 
       if (inv.invoice_date) {
         setInvoiceDate(inv.invoice_date.split("T")[0]);
@@ -453,16 +463,18 @@ const OldInvoiceQuickEntry = () => {
     }
   };
 
-  // Validate form (Strictly 4 mandatory fields)
+  // Validate form (Customer details mandatory only when not skipped)
   const validate = () => {
     const newErrors = {};
 
-    if (!mobileNumber || mobileNumber.length < 10) {
-      newErrors.mobileNumber = "Valid 10-digit customer mobile number is required";
-    }
+    if (!skipCustomer) {
+      if (!mobileNumber || mobileNumber.length < 10) {
+        newErrors.mobileNumber = "Valid 10-digit customer mobile number is required";
+      }
 
-    if (!customerName.trim()) {
-      newErrors.customerName = "Customer name is required";
+      if (!customerName.trim()) {
+        newErrors.customerName = "Customer name is required";
+      }
     }
 
     if (!hasNoSerial && !serialNumber.trim()) {
@@ -492,8 +504,9 @@ const OldInvoiceQuickEntry = () => {
 
       const payload = {
         invoice_id: editInvoiceId || undefined,
-        customer_name: customerName.trim(),
-        mobile_number: mobileNumber.trim(),
+        skip_customer: skipCustomer,
+        customer_name: skipCustomer ? undefined : customerName.trim() || undefined,
+        mobile_number: skipCustomer ? undefined : mobileNumber.trim() || undefined,
         serial_number: autoSerial,
         has_no_serial: isNoSerial,
         invoice_date: invoiceDate,
@@ -516,7 +529,7 @@ const OldInvoiceQuickEntry = () => {
         transaction_reference: transactionReference.trim() || undefined,
         // Additional details
         warranty_duration_months: warrantyMonths ? Number(warrantyMonths) : 0,
-        customer_id: selectedCustomerId || undefined,
+        customer_id: skipCustomer ? undefined : (selectedCustomerId || undefined),
         invoice_number: paperInvoiceNumber.trim() || undefined,
         product_name: productName.trim() || undefined,
         company: company.trim() || undefined,
@@ -563,6 +576,7 @@ const OldInvoiceQuickEntry = () => {
   };
 
   const handleResetForm = () => {
+    setSkipCustomer(false);
     setCustomerName("");
     setMobileNumber("");
     setSerialNumber("");
@@ -619,7 +633,7 @@ const OldInvoiceQuickEntry = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Sirf 4 mandatory fields bharein aur warranty ke sath customer hisaab bhi maintain karein.
+                Purane bill ki warranty aur hisaab save karein. Customer details na hone par Skip Customer check karke sirf Serial Number aur Date se save karein.
               </p>
             </div>
           </div>
@@ -678,7 +692,9 @@ const OldInvoiceQuickEntry = () => {
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Customer</span>
                 <strong className="text-slate-900 dark:text-slate-100">
-                  {savedResult?.customer?.full_name} ({savedResult?.customer?.whatsapp_number})
+                  {savedResult?.customer
+                    ? `${savedResult.customer.full_name} (${savedResult.customer.whatsapp_number})`
+                    : "Not specified (Skipped)"}
                 </strong>
               </div>
               <div>
@@ -723,7 +739,7 @@ const OldInvoiceQuickEntry = () => {
         <div className="bg-white dark:bg-dark-card rounded-2xl shadow-xs border border-slate-200 dark:border-dark-border divide-y divide-slate-100 dark:divide-dark-border">
           {/* SECTION 1: Customer Details */}
           <div className="p-4 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
                 <div className="w-6 h-6 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold text-xs">
                   1
@@ -732,125 +748,175 @@ const OldInvoiceQuickEntry = () => {
                   Customer Details (ग्राहक जानकारी)
                 </h2>
               </div>
-              <span className="text-[11px] text-rose-500 font-semibold">* 2 Mandatory Fields</span>
+              <span
+                className={`text-[11px] font-semibold ${
+                  skipCustomer
+                    ? "text-slate-500 dark:text-slate-400"
+                    : "text-rose-500"
+                }`}
+              >
+                {skipCustomer ? "Optional (Skipped)" : "* 2 Mandatory Fields"}
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Field 1: Mobile Number */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                  Customer Mobile Number <span className="text-rose-500 font-bold">*</span>
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <Phone className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="tel"
-                    maxLength={10}
-                    placeholder="Enter 10-digit mobile number"
-                    value={mobileNumber}
-                    onChange={handleMobileChange}
-                    className={`w-full pl-9 pr-9 py-2 text-xs font-mono rounded-xl border bg-white dark:bg-dark-input text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 transition-all ${
-                      errors.mobileNumber
-                        ? "border-rose-300 focus:ring-rose-400"
-                        : "border-slate-300 dark:border-dark-border focus:ring-blue-500"
-                    }`}
-                  />
-                  {isSearchingCustomer && (
-                    <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
-                      <LoadingSpinner size="sm" />
-                    </div>
-                  )}
-                </div>
-                {errors.mobileNumber && (
-                  <p className="text-[11px] text-rose-500 mt-1">{errors.mobileNumber}</p>
-                )}
-
-                {/* Customer Search Feedback Status */}
-                <div className="mt-1.5 min-h-[20px]">
-                  {customerSearchStatus === "found" && (
-                    <div className="flex items-center justify-between bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 px-2.5 py-1 rounded-lg text-[11px] border border-emerald-200/60 dark:border-emerald-900/40">
-                      <div className="flex items-center gap-1.5">
-                        <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>Registered Customer Found</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleClearSelectedCustomer}
-                        className="text-emerald-700 hover:text-emerald-900 font-semibold underline text-[10px] cursor-pointer"
-                      >
-                        Create New Instead
-                      </button>
-                    </div>
-                  )}
-
-                  {customerSearchStatus === "new" && (
-                    <div className="flex items-center gap-1.5 text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/30 px-2.5 py-1 rounded-lg text-[11px] border border-blue-200/60 dark:border-blue-900/40">
-                      <UserPlus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                      <span>New Customer — enter name below to register automatically</span>
-                    </div>
-                  )}
-
-                  {customerMatches.length > 0 && customerSearchStatus === "multiple" && (
-                    <div className="mt-1 bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border rounded-xl shadow-md p-2 space-y-1 z-10">
-                      <p className="text-[10px] font-bold text-slate-500 uppercase px-1">
-                        Select matching customer:
-                      </p>
-                      {customerMatches.map((cust) => (
-                        <button
-                          key={cust._id}
-                          type="button"
-                          onClick={() => handleSelectExistingCustomer(cust)}
-                          className="w-full text-left px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-dark-input rounded-lg flex items-center justify-between text-xs transition-colors"
-                        >
-                          <span className="font-semibold text-slate-900 dark:text-slate-100">
-                            {cust.full_name}
-                          </span>
-                          <span className="font-mono text-slate-500 text-[11px]">
-                            {cust.whatsapp_number}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Field 2: Customer Name */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                  Customer Name <span className="text-rose-500 font-bold">*</span>
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <User className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="e.g. Ramesh Kumar"
-                    value={customerName}
-                    onChange={(e) => {
-                      setCustomerName(e.target.value);
-                      if (errors.customerName) {
-                        setErrors((prev) => ({ ...prev, customerName: "" }));
-                      }
-                    }}
-                    className={`w-full pl-9 pr-3 py-2 text-xs rounded-xl border bg-white dark:bg-dark-input text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 transition-all ${
-                      errors.customerName
-                        ? "border-rose-300 focus:ring-rose-400"
-                        : "border-slate-300 dark:border-dark-border focus:ring-blue-500"
-                    }`}
-                  />
-                </div>
-                {errors.customerName && (
-                  <p className="text-[11px] text-rose-500 mt-1">{errors.customerName}</p>
-                )}
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Existing customer select karne par naam auto-fill ho jata hai.
+            {/* Skip Customer Details Checkbox */}
+            <div className="bg-slate-50 dark:bg-dark-input/60 p-3 rounded-xl border border-slate-200/80 dark:border-dark-border flex items-start gap-3">
+              <input
+                id="skip-customer-checkbox"
+                type="checkbox"
+                checked={skipCustomer}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setSkipCustomer(checked);
+                  if (checked) {
+                    setErrors((prev) => {
+                      const copy = { ...prev };
+                      delete copy.customerName;
+                      delete copy.mobileNumber;
+                      return copy;
+                    });
+                  }
+                }}
+                className="mt-0.5 w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 dark:border-dark-border cursor-pointer shrink-0"
+              />
+              <label
+                htmlFor="skip-customer-checkbox"
+                className="text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none"
+              >
+                <span className="font-bold text-slate-900 dark:text-slate-100">
+                  Skip Customer Details (ग्राहक जानकारी उपलब्ध नहीं है)
+                </span>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Purane bill par customer ka naam ya mobile number nahi hai toh ye check karein. Bill sirf Product Serial Number aur Bill Date ke sath save ho jayega.
                 </p>
-              </div>
+              </label>
             </div>
+
+            {skipCustomer ? (
+              <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 rounded-xl text-amber-800 dark:text-amber-300 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Customer details skipped — purana bill bina customer ke save hoga. Serial number se warranty lookup hamesha kaam karega.
+                </span>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Field 1: Mobile Number */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                    Customer Mobile Number <span className="text-rose-500 font-bold">*</span>
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Phone className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      placeholder="Enter 10-digit mobile number"
+                      value={mobileNumber}
+                      onChange={handleMobileChange}
+                      className={`w-full pl-9 pr-9 py-2 text-xs font-mono rounded-xl border bg-white dark:bg-dark-input text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 transition-all ${
+                        errors.mobileNumber
+                          ? "border-rose-300 focus:ring-rose-400"
+                          : "border-slate-300 dark:border-dark-border focus:ring-blue-500"
+                      }`}
+                    />
+                    {isSearchingCustomer && (
+                      <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
+                        <LoadingSpinner size="sm" />
+                      </div>
+                    )}
+                  </div>
+                  {errors.mobileNumber && (
+                    <p className="text-[11px] text-rose-500 mt-1">{errors.mobileNumber}</p>
+                  )}
+
+                  {/* Customer Search Feedback Status */}
+                  <div className="mt-1.5 min-h-[20px]">
+                    {customerSearchStatus === "found" && (
+                      <div className="flex items-center justify-between bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 px-2.5 py-1 rounded-lg text-[11px] border border-emerald-200/60 dark:border-emerald-900/40">
+                        <div className="flex items-center gap-1.5">
+                          <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span>Registered Customer Found</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleClearSelectedCustomer}
+                          className="text-emerald-700 hover:text-emerald-900 font-semibold underline text-[10px] cursor-pointer"
+                        >
+                          Create New Instead
+                        </button>
+                      </div>
+                    )}
+
+                    {customerSearchStatus === "new" && (
+                      <div className="flex items-center gap-1.5 text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/30 px-2.5 py-1 rounded-lg text-[11px] border border-blue-200/60 dark:border-blue-900/40">
+                        <UserPlus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <span>New Customer — enter name below to register automatically</span>
+                      </div>
+                    )}
+
+                    {customerMatches.length > 0 && customerSearchStatus === "multiple" && (
+                      <div className="mt-1 bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border rounded-xl shadow-md p-2 space-y-1 z-10">
+                        <p className="text-[10px] font-bold text-slate-500 uppercase px-1">
+                          Select matching customer:
+                        </p>
+                        {customerMatches.map((cust) => (
+                          <button
+                            key={cust._id}
+                            type="button"
+                            onClick={() => handleSelectExistingCustomer(cust)}
+                            className="w-full text-left px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-dark-input rounded-lg flex items-center justify-between text-xs transition-colors"
+                          >
+                            <span className="font-semibold text-slate-900 dark:text-slate-100">
+                              {cust.full_name}
+                            </span>
+                            <span className="font-mono text-slate-500 text-[11px]">
+                              {cust.whatsapp_number}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Field 2: Customer Name */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                    Customer Name <span className="text-rose-500 font-bold">*</span>
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <User className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="e.g. Ramesh Kumar"
+                      value={customerName}
+                      onChange={(e) => {
+                        setCustomerName(e.target.value);
+                        if (errors.customerName) {
+                          setErrors((prev) => ({ ...prev, customerName: "" }));
+                        }
+                      }}
+                      className={`w-full pl-9 pr-3 py-2 text-xs rounded-xl border bg-white dark:bg-dark-input text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 transition-all ${
+                        errors.customerName
+                          ? "border-rose-300 focus:ring-rose-400"
+                          : "border-slate-300 dark:border-dark-border focus:ring-blue-500"
+                      }`}
+                    />
+                  </div>
+                  {errors.customerName && (
+                    <p className="text-[11px] text-rose-500 mt-1">{errors.customerName}</p>
+                  )}
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Existing customer select karne par naam auto-fill ho jata hai.
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* SECTION 2: Product Serial & Bill Date */}
@@ -1111,6 +1177,12 @@ const OldInvoiceQuickEntry = () => {
                 <span>Sirf Baaki Rakam pata hai? (Opening Due)</span>
               </label>
             </div>
+
+            {skipCustomer && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900/50">
+                💡 Note: Customer details skip hone ke karan ye bill kisi customer ledger mein link nahi hoga.
+              </p>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               {/* Field A: Bill Amount (₹) */}

@@ -63,13 +63,14 @@ import { useDeleteGuard } from "../../context/DeleteGuardContext.jsx";
 import { ROUTES } from "../../utils/constants.js";
 import { formatDate } from "../../utils/date.js";
 import CustomerPaymentModal from "../../components/customer/CustomerPaymentModal.jsx";
+import { RentalAccountSummary, RentalPaymentList } from '../../components/customer/RentalAccount.jsx';
 
 const CustomerView = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const dispatch = useDispatch();
-  const { canCreate, canEdit, canDelete } = usePermissions();
+  const { canCreate, canEdit, canDelete, hasPermission } = usePermissions();
   const { confirmDelete } = useDeleteGuard();
 
   // Fetch current user & shop from auth state
@@ -153,6 +154,7 @@ const CustomerView = () => {
   };
 
   const ledgerEntries = ledgerResp?.ledger_entries || [];
+  const accountDue = ledgerSummary.combined_due ?? ledgerSummary.total_due ?? 0;
   const receipts = paymentsResp?.receipts || [];
 
   // Filter advance history from customer
@@ -481,7 +483,7 @@ const CustomerView = () => {
                 }}
                 className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 text-xs py-2 sm:py-1.5 bg-blue-600 hover:bg-blue-700 text-white"
               >
-                <Coins className="w-3.5 h-3.5 text-blue-200" /> Receive Payment
+                <Coins className="w-3.5 h-3.5 text-blue-200" /> {ledgerSummary.rental_bookings ? "Invoice payment" : "Receive Payment"}
               </Button>
             )}
           </div>
@@ -526,25 +528,25 @@ const CustomerView = () => {
                 <div className="flex items-center justify-between sm:justify-end gap-3 pt-2.5 sm:pt-0 border-t border-blue-500/40 sm:border-0">
                   <span
                     className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
-                      ledgerSummary.total_due > 0
+                      accountDue > 0
                         ? "bg-amber-100 text-amber-900"
-                        : (ledgerSummary.total_due < 0 || advanceBalance > 0 || (ledgerSummary.store_credit_balance || 0) > 0)
+                        : (accountDue < 0 || advanceBalance > 0 || (ledgerSummary.store_credit_balance || 0) > 0)
                         ? "bg-indigo-100 text-indigo-900"
                         : "bg-emerald-100 text-emerald-900"
                     }`}
                   >
-                    {ledgerSummary.total_due > 0
+                    {accountDue > 0
                       ? "OUTSTANDING"
-                      : (ledgerSummary.total_due < 0 || advanceBalance > 0 || (ledgerSummary.store_credit_balance || 0) > 0)
+                      : (accountDue < 0 || advanceBalance > 0 || (ledgerSummary.store_credit_balance || 0) > 0)
                       ? "CREDIT BAL"
                       : "SETTLED"}
                   </span>
                   <div className="text-right">
                     <span className="text-[11px] text-blue-100 block font-medium">
-                      {ledgerSummary.total_due > 0 ? "Total Due" : "Net Balance"}
+                      {accountDue > 0 ? "Total Due" : "Net Balance"}
                     </span>
                     <strong className="text-base sm:text-xl font-bold">
-                      ₹{Math.abs(ledgerSummary.total_due || 0).toLocaleString("en-IN")}
+                      ₹{Math.abs(accountDue || 0).toLocaleString("en-IN")}
                     </strong>
                   </div>
                 </div>
@@ -664,22 +666,22 @@ const CustomerView = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
               {/* Total Outstanding */}
               <div className={`p-3 rounded-xl border shadow-xs flex flex-col justify-between ${
-                ledgerSummary.total_due > 0
+                accountDue > 0
                   ? "bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/80"
                   : "bg-white dark:bg-dark-card border-gray-200 dark:border-dark-border"
               }`}>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold text-gray-500 dark:text-slate-400">Total Outstanding</span>
-                  <AlertTriangle className={`w-3.5 h-3.5 ${ledgerSummary.total_due > 0 ? "text-amber-600" : "text-gray-400"}`} />
+                  <AlertTriangle className={`w-3.5 h-3.5 ${accountDue > 0 ? "text-amber-600" : "text-gray-400"}`} />
                 </div>
                 <div className="mt-1">
                   <span className={`text-base sm:text-lg font-black ${
-                    ledgerSummary.total_due > 0 ? "text-amber-700 dark:text-amber-300" : "text-gray-900 dark:text-white"
+                    accountDue > 0 ? "text-amber-700 dark:text-amber-300" : "text-gray-900 dark:text-white"
                   }`}>
-                    ₹{Number(ledgerSummary.total_due || 0).toLocaleString("en-IN")}
+                    ₹{Number(accountDue || 0).toLocaleString("en-IN")}
                   </span>
                   <span className="block text-[10px] text-gray-400 mt-0.5">
-                    {ledgerSummary.total_due > 0 ? "Unpaid bill dues" : "Zero pending dues"}
+                    {accountDue > 0 ? "Invoice + rental dues" : "Zero pending dues"}
                   </span>
                 </div>
               </div>
@@ -740,9 +742,11 @@ const CustomerView = () => {
             </div>
 
             {/* 5. Customer Transactions Tabs Container (Matching InvoiceView Line Items container) */}
+            <RentalAccountSummary customerId={id} summary={ledgerSummary} />
             <div className="bg-white dark:bg-dark-card rounded-xl border border-gray-200 dark:border-dark-border shadow-xs overflow-hidden">
               {/* Tabs Navigation Bar */}
               <div className="flex border-b border-gray-200 dark:border-dark-border overflow-x-auto bg-gray-50/50 dark:bg-dark-subtle/30 px-2 pt-2 gap-1 text-xs print:hidden">
+                {hasPermission('rentals_view') && <button onClick={() => navigate(`/rentals?tab=bookings&customer_id=${id}`)} className="py-2 px-3.5 rounded-t-lg font-bold flex items-center gap-1.5 whitespace-nowrap text-blue-600 dark:text-blue-400"><Calendar className="w-3.5 h-3.5" />Rental bookings</button>}
                 <button
                   onClick={() => setActiveTab("activity")}
                   className={`py-2 px-3.5 rounded-t-lg font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
@@ -773,7 +777,7 @@ const CustomerView = () => {
                       : "text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white"
                   }`}
                 >
-                  <Receipt className="w-3.5 h-3.5" /> Payments ({receipts.length})
+                  <Receipt className="w-3.5 h-3.5" /> Payments ({receipts.length + (ledgerResp?.rental_payments?.length || 0)})
                 </button>
 
                 <button
@@ -854,7 +858,7 @@ const CustomerView = () => {
                     <div className="space-y-2.5">
                       {ledgerEntries.map((ev, idx) => {
                         const isCredit = ev.credit > 0;
-                        const isReversal = ev.event_type === "PAYMENT_REVERSED";
+                        const isReversal = ['PAYMENT_REVERSED', 'RENTAL_ENTRY_REVERSED'].includes(ev.event_type);
                         const isAdvance = ev.is_advance;
 
                         return (
@@ -933,13 +937,14 @@ const CustomerView = () => {
                                       : "text-gray-900 dark:text-white"
                                   }`}
                                 >
-                                  {isCredit ? `+₹${ev.credit}` : `₹${ev.debit}`}
+                                  {ev.display_amount != null && !ev.credit && !ev.debit ? `₹${ev.display_amount}` : isCredit ? `+₹${ev.credit}` : `₹${ev.debit}`}
                                 </span>
                                 <span className="block text-[10px] text-gray-400">
                                   Bal: ₹{Number(ev.running_balance || 0).toLocaleString("en-IN")}
                                 </span>
                               </div>
 
+                              {ev.booking_id && hasPermission('rentals_view') && <button onClick={() => navigate(`/rentals/bookings/${ev.booking_id}`)} className="min-h-11 px-2 text-blue-600 text-xs font-semibold">Open rental →</button>}
                               {ev.invoice_id && (
                                 <button
                                   onClick={() =>
@@ -1070,6 +1075,7 @@ const CustomerView = () => {
               {/* TAB 3: PAYMENTS & RECEIPTS TABLE */}
               {activeTab === "payments" && (
                 <div>
+                  <RentalPaymentList entries={ledgerResp?.rental_payments} />
                   {paymentsLoading ? (
                     <div className="py-8 flex justify-center">
                       <LoadingSpinner />
@@ -1077,7 +1083,7 @@ const CustomerView = () => {
                   ) : !receipts.length ? (
                     <div className="p-8 text-center text-xs text-gray-500">
                       <Receipt className="w-8 h-8 text-gray-300 dark:text-slate-600 mx-auto mb-2" />
-                      No payment receipts recorded yet for this customer.
+                      No invoice payment receipts recorded yet for this customer.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
@@ -1394,7 +1400,7 @@ const CustomerView = () => {
                     className="w-full flex items-center justify-between p-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-xs"
                   >
                     <span className="flex items-center gap-2">
-                      <Coins className="w-4 h-4 text-blue-200" /> Receive Payment
+                      <Coins className="w-4 h-4 text-blue-200" /> {ledgerSummary.rental_bookings ? "Invoice payment" : "Receive Payment"}
                     </span>
                     {ledgerSummary.total_due > 0 && (
                       <span className="bg-blue-700 px-2 py-0.5 rounded text-[11px]">

@@ -33,6 +33,8 @@ const shopSchema = new mongoose.Schema(
       type: String,
       default: "Asia/Kolkata",
     },
+    whatsapp_enabled: { type: Boolean, default: true },
+    whatsapp_reminders_enabled: { type: Boolean, default: true },
     logo_url: {
       type: String,
       trim: true,

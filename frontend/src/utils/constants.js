@@ -19,6 +19,7 @@ export const ROUTES = {
   CUSTOMERS: "/customers",
   PRODUCTS: "/products",
   INVENTORY: "/inventory",
+  RENTALS: "/rentals",
   USERS: "/users",
   INVOICES: "/invoices",
   SALES: "/sales",

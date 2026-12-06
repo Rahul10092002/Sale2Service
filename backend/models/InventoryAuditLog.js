@@ -28,6 +28,7 @@ const auditLogSchema = new mongoose.Schema(
         "SUPPLIER_LINKED",
         "DELETED",
         "RESTORED",
+        "RENTAL_ASSIGNED",
       ],
       required: true,
     },

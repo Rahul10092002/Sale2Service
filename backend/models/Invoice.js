@@ -16,7 +16,8 @@ const invoiceSchema = new mongoose.Schema(
     customer_id: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Customer",
-      required: true,
+      required: false,
+      default: null,
     },
     shop_id: {
       type: mongoose.Schema.Types.ObjectId,

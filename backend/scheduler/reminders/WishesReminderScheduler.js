@@ -366,11 +366,13 @@ export default class WishesReminderScheduler extends BaseScheduler {
         reminderLogId: reminderLog._id,
         metadata: {
           campaignName: "birthday_wish",
+          shopId: customer.shop_id,
           customerName: customer.full_name,
           messageType: "birthday_wish",
         },
       });
 
+      if (result.skipped) return result;
       if (result.success) {
         this.addToSummary(customer, "birthday");
         return { success: true };
@@ -454,11 +456,13 @@ export default class WishesReminderScheduler extends BaseScheduler {
         reminderLogId: reminderLog._id,
         metadata: {
           campaignName: "anniversary_wish",
+          shopId: customer.shop_id,
           customerName: customer.full_name,
           messageType: "anniversary_wish",
         },
       });
 
+      if (result.skipped) return result;
       if (result.success) {
         this.addToSummary(customer, "anniversary");
         return { success: true };
@@ -904,10 +908,12 @@ export default class WishesReminderScheduler extends BaseScheduler {
           campaignName: templateName,
           customerName: customer.full_name,
           festivalName: festival.festival_name,
+          shopId: festival.shop_id,
           messageType: templateName,
         },
       });
 
+      if (result.skipped) return result;
       if (result.success) {
         return { success: true };
       } else {
@@ -998,6 +1004,7 @@ export default class WishesReminderScheduler extends BaseScheduler {
         variables,
         metadata: {
           campaignName: "daily_summary",
+          shopId: shop._id,
           type: "summary",
         },
       });

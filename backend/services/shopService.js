@@ -10,6 +10,8 @@ const formatShopProfile = (shop) => ({
   phone: shop.phone,
   gst_number: shop.gst_number,
   timezone: shop.timezone,
+  whatsapp_enabled: shop.whatsapp_enabled !== false,
+  whatsapp_reminders_enabled: shop.whatsapp_reminders_enabled !== false,
   logo_url: shop.logo_url,
   bank_details: shop.bank_details || {},
   pdf_settings: mergePdfSettings(shop.pdf_settings),
@@ -47,6 +49,8 @@ export default class ShopService {
       business_type,
       bank_details,
       pdf_settings,
+      whatsapp_enabled,
+      whatsapp_reminders_enabled,
     } = updateData;
 
     const shop = await Shop.findOne({
@@ -67,6 +71,12 @@ export default class ShopService {
     if (timezone !== undefined) shop.timezone = timezone;
     if (logo_url !== undefined) shop.logo_url = logo_url;
     if (business_type !== undefined) shop.business_type = business_type;
+    for (const [key, value] of Object.entries({ whatsapp_enabled, whatsapp_reminders_enabled })) {
+      if (value !== undefined) {
+        if (typeof value !== 'boolean') throw new Error('WhatsApp settings must be true or false');
+        shop[key] = value;
+      }
+    }
     if (bank_details !== undefined) {
       shop.bank_details = {
         ...(shop.bank_details || {}),

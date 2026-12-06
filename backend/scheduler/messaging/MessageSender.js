@@ -41,6 +41,7 @@ export default class MessageSender {
         languageCode: languageCode || "hi",
         campaignName: metadata.campaignName || templateName,
         hospitalId: metadata.shopId || null,
+        reminder: true,
         userName:
           getFirstName(metadata.customerName) || metadata.customerName || "",
         messageType: metadata.messageType || templateName,
@@ -48,6 +49,10 @@ export default class MessageSender {
 
       // Send via MSG91
       const sendResult = await sendWhatsappMessageViaMSG91(msg91Params);
+      if (sendResult?.skipped) {
+        if (reminderLogId && metadata.shopId) await ReminderLog.updateOne({ _id: reminderLogId, shop_id: metadata.shopId, deleted_at: null }, { $set: { message_status: 'SKIPPED', failure_reason: sendResult.message } });
+        return { ...sendResult, provider: 'MSG91' };
+      }
 
       const isSuccess = Boolean(
         sendResult &&

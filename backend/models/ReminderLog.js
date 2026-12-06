@@ -68,7 +68,7 @@ const reminderLogSchema = new mongoose.Schema(
     },
     message_status: {
       type: String,
-      enum: ["PENDING", "SENT", "DELIVERED", "FAILED", "READ"],
+      enum: ["PENDING", "SENT", "DELIVERED", "FAILED", "READ", "SKIPPED"],
       default: "PENDING",
     },
     provider_message_id: {

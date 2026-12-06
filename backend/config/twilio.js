@@ -1,4 +1,5 @@
 import twilio from "twilio";
+import { getWhatsAppPolicy, skippedWhatsApp } from '../services/whatsappPolicyService.js';
 
 // ─── Twilio Credentials (from .env) ──────────────────────────────────────────
 const ACCOUNT_SID = process.env.TWILIO_ACCOUNT_SID;
@@ -34,7 +35,9 @@ if (ACCOUNT_SID && AUTH_TOKEN) {
  * @param {string} body     Message text
  * @returns {Promise<object>} Twilio message object
  */
-export const sendWhatsAppMessage = async (to, body) => {
+export const sendWhatsAppMessage = async (to, body, { shopId = null, reminder = false } = {}) => {
+  const permission = await getWhatsAppPolicy(shopId, reminder);
+  if (!permission.allowed) return skippedWhatsApp(permission);
   if (!client) {
     throw new Error(
       "[Twilio] Client is not initialised. Check your credentials.",

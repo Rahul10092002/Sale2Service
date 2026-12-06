@@ -137,7 +137,7 @@ const SectionCard = ({ title, description, children }) => (
   </div>
 );
 
-const ToggleSwitch = ({ label, description, checked, onChange }) => (
+const ToggleSwitch = ({ label, description, checked, onChange, disabled = false }) => (
   <div className="flex items-center justify-between p-3.5 rounded-xl border border-gray-100 dark:border-dark-border bg-gray-50/40 dark:bg-dark-input/50 hover:bg-gray-50 dark:hover:bg-dark-input transition-colors min-h-[44px]">
     <div className="pr-4">
       <div className="text-xs sm:text-sm font-medium text-ink-base dark:text-slate-200 flex items-center gap-2">
@@ -156,6 +156,8 @@ const ToggleSwitch = ({ label, description, checked, onChange }) => (
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${
         checked ? "bg-blue-600" : "bg-gray-200 dark:bg-slate-700"
@@ -202,6 +204,8 @@ const Settings = () => {
     gst_number: "",
     timezone: "",
     logo_url: "",
+    whatsapp_enabled: true,
+    whatsapp_reminders_enabled: true,
     bank_details: {
       account_holder_name: "",
       account_number: "",
@@ -633,6 +637,13 @@ const Settings = () => {
         {/* Tab 1: General & Business Settings */}
         {activeTab === "general" && (
           <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-150">
+            <SectionCard title="WhatsApp messages & reminders" description="Control billable WhatsApp sending for this shop. Save Settings to apply.">
+              <div className="space-y-3">
+                <ToggleSwitch label="WhatsApp messages" description="Turn off for testing. Stops app-sent invoices, payment receipts, reminders and wishes for this shop." checked={form.whatsapp_enabled !== false} onChange={enabled => { setForm(f => ({ ...f, whatsapp_enabled: enabled })); setSaved(false); }} />
+                <ToggleSwitch label="Reminders & wishes" description="Payment, warranty, service and EMI reminders, birthday/festival wishes and daily summaries. Invoice and receipt sending can stay on." checked={form.whatsapp_enabled !== false && form.whatsapp_reminders_enabled !== false} disabled={form.whatsapp_enabled === false} onChange={enabled => { setForm(f => ({ ...f, whatsapp_reminders_enabled: enabled })); setSaved(false); }} />
+                {form.whatsapp_enabled === false && <p className="text-xs text-amber-700 dark:text-amber-300">WhatsApp is off for this shop. Queued jobs will skip sending after these settings are saved.</p>}
+              </div>
+            </SectionCard>
             {/* Business Details */}
             <SectionCard
               title="Business Details"

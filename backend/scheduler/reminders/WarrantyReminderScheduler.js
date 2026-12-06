@@ -226,11 +226,13 @@ export default class WarrantyReminderScheduler extends BaseScheduler {
         reminderLogId: reminderLog._id,
         metadata: {
           campaignName: "warranty_expiry",
+          shopId: invoiceItem.shop_id || invoiceItem.invoice_id.shop_id,
           customerName: customer.full_name,
           messageType: "warranty_expiry",
         },
       });
 
+      if (result.skipped) return result;
       if (result.success) {
         this.logInfo(`Warranty expiry reminder sent successfully`, {
           customer: customer.full_name,
@@ -322,11 +324,13 @@ export default class WarrantyReminderScheduler extends BaseScheduler {
         reminderLogId: reminderLog._id,
         metadata: {
           campaignName: "warranty_expired",
+          shopId: invoiceItem.shop_id || invoiceItem.invoice_id.shop_id,
           customerName: customer.full_name,
           messageType: "warranty_expired",
         },
       });
 
+      if (result.skipped) return result;
       if (result.success) {
         this.logInfo(`Warranty expired reminder sent successfully`, {
           customer: customer.full_name,

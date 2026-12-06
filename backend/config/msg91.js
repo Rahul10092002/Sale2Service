@@ -1,6 +1,7 @@
 import axios from "axios";
 import MessageLog from "../models/MessageLog.js";
 import mongoose from "mongoose";
+import { getWhatsAppPolicy, skippedWhatsApp, isReminderMessage } from '../services/whatsappPolicyService.js';
 
 export const sendWhatsappMessageViaMSG91 = async ({
   templateName,
@@ -14,7 +15,11 @@ export const sendWhatsappMessageViaMSG91 = async ({
   userName = null,
   messageType = null,
   buttons = [],
+  shopId = null,
+  reminder = false,
 }) => {
+  const permission = await getWhatsAppPolicy(shopId || hospitalId, reminder || isReminderMessage(templateName, messageType));
+  if (!permission.allowed) return skippedWhatsApp(permission);
   // helper: safe decrypt (no-op for plaintext, placeholder for real decryption)
   const safeDecrypt = (val) => {
     try {
@@ -248,7 +253,12 @@ export const sendTextMessageViaMSG91 = async ({
   message,
   campaignName = "payment_receipt",
   userName = "",
+  shopId = null,
+  hospitalId = null,
+  reminder = false,
 }) => {
+  const permission = await getWhatsAppPolicy(shopId || hospitalId, reminder);
+  if (!permission.allowed) return skippedWhatsApp(permission);
   try {
     const payload = {
       integrated_number: process.env.MSG91_NUMBER,

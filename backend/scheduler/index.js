@@ -261,6 +261,7 @@ export default class SchedulerService {
     templateName = "service_reminder",
     variables = {},
     buttons = [],
+    shopId = null,
   ) {
     try {
       console.log(
@@ -275,6 +276,7 @@ export default class SchedulerService {
         buttons,
         metadata: {
           campaignName: "test_message",
+          shopId,
           messageType: "test",
         },
       });

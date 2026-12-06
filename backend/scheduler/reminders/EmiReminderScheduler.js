@@ -1,6 +1,7 @@
 import BaseScheduler from "../core/BaseScheduler.js";
 import MessageSender from "../messaging/MessageSender.js";
 import Shop from "../../models/Shop.js";
+import { getWhatsAppPolicy } from '../../services/whatsappPolicyService.js';
 import Invoice from "../../models/Invoice.js";
 import Customer from "../../models/Customer.js";
 import InvoiceItem from "../../models/InvoiceItem.js";
@@ -18,7 +19,7 @@ export default class EmiReminderScheduler extends BaseScheduler {
     if (this.isRunning) return;
     this.isRunning = true;
     try {
-      for (const shop of await Shop.find({ deleted_at: null }).lean()) {
+      for (const shop of await Shop.find({ deleted_at: null, whatsapp_enabled: { $ne: false }, whatsapp_reminders_enabled: { $ne: false } }).lean()) {
         const scope = { shop_id: shop._id, deleted_at: null };
         // Later shop-payment receipts may change payment_mode to CASH/UPI;
         // the separately saved finance plan must continue until disabled/finished.
@@ -48,6 +49,7 @@ export default class EmiReminderScheduler extends BaseScheduler {
   }
 
   async sendInstallment(shop, invoice, customer, to, product, dueDate) {
+    if (!(await getWhatsAppPolicy(shop._id, true)).allowed) return;
     const key = { shop_id: shop._id, invoice_id: invoice._id, due_date: dueDate };
     let claim;
     try {
@@ -80,7 +82,7 @@ export default class EmiReminderScheduler extends BaseScheduler {
       metadata: { shopId: shop._id, customerName, campaignName: EMI_TEMPLATE_NAME },
     });
     // Retry only explicit provider rejection; transport failures can be ambiguous.
-    const status = result.success ? "SENT" : result.result ? "FAILED" : "SENDING";
+    const status = result.success ? "SENT" : result.skipped || result.result ? "FAILED" : "SENDING";
     await EmiReminderDelivery.updateOne({ ...key, _id: claim._id }, { $set: { status } });
   }
 }

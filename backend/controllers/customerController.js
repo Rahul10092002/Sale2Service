@@ -498,6 +498,11 @@ export const getCustomerLedger = async (req, res) => {
     // Provide both the new double-entry statement AND mapped legacy ledger_entries
     const legacyLedgerEntries = ledgerData.statement.entries.map((ev) => ({
       _id: ev._id,
+      reference_number: ev.reference_number,
+      description: ev.description,
+      booking_id: ev.booking_id,
+      display_amount: ev.display_amount,
+      is_security_deposit: ev.is_security_deposit,
       invoice_number: ev.reference_number,
       invoice_date: ev.effective_date,
       payment_mode: ev.payment_mode || "CASH",
@@ -522,6 +527,10 @@ export const getCustomerLedger = async (req, res) => {
         customer: ledgerData.customer,
         summary: ledgerData.summary,
         statement: ledgerData.statement,
+        opening_balance: ledgerData.statement.opening_balance,
+        closing_balance: ledgerData.statement.closing_balance,
+        rental_payments: ledgerData.rental_payments,
+        rental_bookings: ledgerData.rental_bookings,
         ledger_entries: legacyLedgerEntries,
       },
     });

@@ -2,6 +2,9 @@ import mongoose from "mongoose";
 import Customer from "../models/Customer.js";
 import Invoice from "../models/Invoice.js";
 import PaymentReceipt from "../models/PaymentReceipt.js";
+import { RentalBooking, RentalLedgerEntry } from '../models/Rental.js';
+import { buildRentalCustomerAccount } from '../../shared/rentalCustomerLedger.js';
+import { roundCurrency } from '../../shared/invoiceMath.js';
 
 /**
  * Service for generating unified, chronological customer financial ledgers,
@@ -178,6 +181,14 @@ export class CustomerLedgerService {
       } else if (r.status === "REVERSED") {
         // Show both original payment and its reversal entry
         events.push({
+          _id: `rec_${r._id}`, entity_id: r._id, event_type: 'PAYMENT_RECEIVED', category: 'PAYMENT',
+          effective_date: new Date(r.payment_date || r.createdAt), reference_number: r.receipt_number,
+          description: `Original payment via ${r.payment_method} (subsequently reversed)`,
+          debit: 0, credit: Number(r.amount || 0), excess_exchange_credit: 0,
+          payment_status: 'COMPLETED', payment_mode: r.payment_method || 'CASH', recorded_by: r.recorded_by,
+          meta: { receipt_id: r._id, receipt_number: r.receipt_number }, createdAt: r.createdAt,
+        });
+        events.push({
           _id: `rec_${r._id}_void`,
           entity_id: r._id,
           event_type: "PAYMENT_REVERSED",
@@ -202,6 +213,15 @@ export class CustomerLedgerService {
       }
     }
 
+    // Rental receipts and security movements remain separate records, projected
+    // into the same statement without duplicating them as sales PaymentReceipts.
+    const rentalBookings = await RentalBooking.find({ shop_id: shopId, customer_id: customerId, deleted_at: null }).lean();
+    const rentalEntries = await RentalLedgerEntry.find({ shop_id: shopId, booking_id: { $in: rentalBookings.map(b => b._id) } }).lean();
+    const asOf = endDate ? new Date(endDate) : new Date();
+    if (endDate) asOf.setHours(23, 59, 59, 999);
+    const rentalAccount = buildRentalCustomerAccount(rentalBookings, rentalEntries, new Date(Math.min(+asOf, Date.now())), status);
+    events.push(...rentalAccount.events);
+
     // D. Chronological Sort:
     // Oldest date first. If identical dates: Invoices before Payments so running balances reflect charge then payment.
     events.sort((a, b) => {
@@ -215,7 +235,7 @@ export class CustomerLedgerService {
     // 5. Compute Sequential Running Balance Across All Historical Events
     let runningBalance = 0;
     for (const ev of events) {
-      runningBalance += (ev.debit - ev.credit);
+      runningBalance = roundCurrency(runningBalance + ev.debit - ev.credit);
       ev.running_balance = runningBalance;
     }
 
@@ -243,9 +263,7 @@ export class CustomerLedgerService {
 
       // Filter by Category Type if specified
       if (type && type !== "ALL") {
-        if (type === "INVOICE" && ev.category !== "INVOICE") continue;
-        if (type === "PAYMENT" && ev.category !== "PAYMENT") continue;
-        if (type === "ADVANCE" && ev.category !== "ADVANCE") continue;
+        if (type === 'RENTAL' ? ev.meta?.source !== 'RENTAL' : ev.category !== type) continue;
       }
 
       filteredEvents.push(ev);
@@ -288,6 +306,11 @@ export class CustomerLedgerService {
 
     // Most recent payment info
     const lastReceipt = receipts.filter((r) => r.status === "COMPLETED").pop();
+    const latestPayment = [
+      ...(lastReceipt ? [{ amount: lastReceipt.amount, date: lastReceipt.payment_date, method: lastReceipt.payment_method, source: 'INVOICE' }] : []),
+      ...rentalAccount.payments.filter(e => e.type === 'PAYMENT' && !e.reversed_at).map(e => ({ amount: e.amount, date: e.occurred_at, method: e.payment_method, source: 'RENTAL' })),
+    ].sort((a, b) => +new Date(b.date) - +new Date(a.date))[0] || null;
+    const closingBalance = roundCurrency(events.filter(e => !endObj || e.effective_date <= endObj).reduce((sum, e) => sum + e.debit - e.credit, 0));
 
     return {
       customer: {
@@ -303,6 +326,8 @@ export class CustomerLedgerService {
         advance_history: customer.advance_history || [],
       },
       summary: {
+        ...rentalAccount.summary,
+        combined_due: roundCurrency(totalDue + rentalAccount.summary.rental_due),
         total_invoiced: totalInvoiced,
         total_paid: totalPaid,
         total_due: totalDue,
@@ -316,14 +341,17 @@ export class CustomerLedgerService {
         unpaid_count: unpaidCount,
         last_payment_amount: lastReceipt ? lastReceipt.amount : (totalPaid > 0 ? totalPaid : 0),
         last_payment_date: lastReceipt ? lastReceipt.payment_date : null,
+        last_payment: latestPayment,
       },
       statement: {
         opening_balance: openingBalance,
-        closing_balance: runningBalance,
+        closing_balance: closingBalance,
         total_period_debits: filteredEvents.reduce((s, e) => s + e.debit, 0),
         total_period_credits: filteredEvents.reduce((s, e) => s + e.credit, 0),
         entries: filteredEvents,
       },
+      rental_payments: rentalAccount.payments.sort((a, b) => +new Date(b.occurred_at) - +new Date(a.occurred_at)),
+      rental_bookings: rentalAccount.bookings,
     };
   }
 }

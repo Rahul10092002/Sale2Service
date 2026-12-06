@@ -2,6 +2,7 @@ import BaseScheduler from "../core/BaseScheduler.js";
 import MessageSender from "../messaging/MessageSender.js";
 import ServiceSchedule from "../../models/ServiceSchedule.js";
 import Shop from "../../models/Shop.js";
+import { whatsappPolicyForShop } from '../../services/whatsappPolicyService.js';
 import { formatDateForMessage, getShopName, getShopContactInfo, getFirstName } from "../core/utils.js";
 
 export default class ServiceReminderScheduler extends BaseScheduler {
@@ -31,7 +32,7 @@ export default class ServiceReminderScheduler extends BaseScheduler {
 
       const services = await ServiceSchedule.find({
         deleted_at: null,
-        status: { $in: ["PENDING", "MISSED", "RESCHEDULED"] },
+        status: { $in: ["PENDING", "RESCHEDULED"] },
         $or: [
           // Needs UPCOMING_3D: Scheduled within 3 days, but stage is null/empty
           { 
@@ -48,19 +49,6 @@ export default class ServiceReminderScheduler extends BaseScheduler {
             scheduled_date: { $lte: endOfToday, $gt: startOfToday },
             reminder_stage: { $nin: ["TODAY", "MISSED", "FOLLOWUP"] }
           },
-          // Needs MISSED: It was TODAY, and now it's in the past (scheduled_date < today)
-          {
-            scheduled_date: { $lt: startOfToday },
-            status: { $in: ["PENDING"] },
-            reminder_stage: { $nin: ["MISSED", "FOLLOWUP"] }
-          },
-          // Needs FOLLOWUP: It was MISSED, and it's been > 1 day since it missed
-          // We can estimate by scheduled_date being < (today - 1)
-          {
-            scheduled_date: { $lt: new Date(startOfToday.getTime() - 86400000) },
-            status: { $in: ["PENDING", "MISSED"] },
-            reminder_stage: "MISSED"
-          }
         ]
       })
         // We do not lean here if we want to populate properly or just use as is
@@ -111,6 +99,7 @@ export default class ServiceReminderScheduler extends BaseScheduler {
       }
 
       const shop = await Shop.findById(invoiceItem.invoice_id.shop_id);
+      if (!whatsappPolicyForShop(shop, true).allowed) return;
       if (!shop || shop.deleted_at) {
         return this.handleFailure(service, "Shop not found");
       }
@@ -123,6 +112,9 @@ export default class ServiceReminderScheduler extends BaseScheduler {
       const sDate = new Date(service.scheduled_date);
       
       const mathDays = Math.floor((sDate.getTime() - startOfToday.getTime()) / (1000 * 60 * 60 * 24));
+      if (mathDays < 0 || mathDays > 3) {
+        return { success: false, skipped: true, code: 'UNSUPPORTED_SERVICE_REMINDER_STAGE' };
+      }
       
       if (mathDays > 1 && mathDays <= 3) {
         targetStage = "UPCOMING_3D";
@@ -130,10 +122,6 @@ export default class ServiceReminderScheduler extends BaseScheduler {
         targetStage = "UPCOMING_1D";
       } else if (mathDays === 0) {
         targetStage = "TODAY";
-      } else if (mathDays === -1) {
-        targetStage = "MISSED";
-      } else if (mathDays < -1) {
-        targetStage = "FOLLOWUP";
       }
 
       // Assign the dynamically calculated stage to use for templates
@@ -168,6 +156,7 @@ export default class ServiceReminderScheduler extends BaseScheduler {
         phoneValidation.formattedNumber,
       );
 
+      if (result.skipped) return;
       if (result.success) {
         this.logInfo(`✅ Success for ${service._id} with product_name ${invoiceItem.product_name} and serial_number ${invoiceItem.serial_number}`);
         await this.handleSuccess(service);
@@ -210,13 +199,7 @@ export default class ServiceReminderScheduler extends BaseScheduler {
 
       case "MISSED":
       case "FOLLOWUP":
-        templateName = "service_missed_v1";
-        variables = {
-          1: getFirstName(customer),
-          2: invoiceItem.product_name,
-          3: getShopName(shop),
-        };
-        break;
+        return { success: false, skipped: true, code: 'UNSUPPORTED_SERVICE_REMINDER_STAGE', message: 'Late-service WhatsApp notifications are not configured.' };
 
       default:
         throw new Error("Unknown reminder stage");
@@ -268,13 +251,7 @@ export default class ServiceReminderScheduler extends BaseScheduler {
         break;
       case "TODAY":
         update.status = "MISSED"; // Changes to MISSED since today is the last "pending"
-        update.next_reminder_at = this.addDays(service.scheduled_date, 1);
-        break;
-      case "MISSED":
-        update.next_reminder_at = this.addDays(service.scheduled_date, 2);
-        break;
-      case "FOLLOWUP":
-        update.next_reminder_at = null; // stop
+        update.next_reminder_at = null;
         break;
     }
 

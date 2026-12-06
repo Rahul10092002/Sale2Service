@@ -18,6 +18,7 @@ import { festivalScheduleRouter } from "./routes/festivalSchedule.js";
 import { roleRouter } from "./routes/role.js";
 import dealerRouter from "./routes/dealer.js";
 import inventoryRouter from "./routes/inventory.js";
+import rentalRouter from "./routes/rental.js";
 import warrantyRouter from "./routes/warranty.js";
 import recycleBinRouter from "./routes/recycleBin.js";
 import { webhookRouter } from "./routes/webhook.js";
@@ -63,6 +64,7 @@ app.use("/v1/customers", customerRouter);
 app.use("/v1/products", productRouter);
 app.use("/v1/dealers", dealerRouter);
 app.use("/v1/inventory", inventoryRouter);
+app.use("/v1/rentals", rentalRouter);
 app.use("/v1/warranty", warrantyRouter);
 app.use("/v1/services", serviceRouter);
 // Removed unused service plan routes

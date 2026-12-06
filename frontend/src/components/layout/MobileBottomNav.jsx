@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
   History,
+  CalendarDays,
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { ROUTES } from "../../utils/constants.js";
@@ -74,6 +75,7 @@ export default function MobileBottomNav() {
   const filteredItems = primaryItems.filter((item) => hasPermission(item.permission));
 
   const secondaryItems = [
+    { icon: CalendarDays, label: "Rentals", path: ROUTES.RENTALS, permission: "rentals_view" },
     { icon: Box, label: "Products", path: ROUTES.PRODUCTS, permission: "products_view" },
     { icon: ShieldCheck, label: "Warranty", path: ROUTES.WARRANTY, permission: "inventory_view" },
     { icon: Users, label: "Users", path: ROUTES.USERS, permission: "users_view" },

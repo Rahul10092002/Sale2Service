@@ -1,6 +1,4 @@
 import React from "react";
-import { useSelector } from "react-redux";
-import { DIWALI_SHOP_ID } from "../../../../shared/diwaliCampaign.js";
 import {
   Home,
   Settings,
@@ -13,20 +11,13 @@ import {
   ShieldCheck,
   Trash2,
   History,
+  CalendarDays,
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { ROUTES } from "../../utils/constants.js";
 import { usePermissions } from "../../hooks/usePermissions.js";
 
 const navItems = [
-  {
-    key: "diwali-campaign",
-    label: "Diwali Wishes",
-    icon: <Activity className="w-4 h-4" />,
-    path: ROUTES.DIWALI_CAMPAIGN,
-    permission: "schedules_view",
-    shopId: DIWALI_SHOP_ID,
-  },
   {
     key: "dashboard",
     label: "Dashboard",
@@ -48,6 +39,7 @@ const navItems = [
     path: ROUTES.INVOICES,
     permission: "invoices_view",
   },
+  { key: 'rentals', label: 'Rentals', icon: <CalendarDays className="w-4 h-4" />, path: ROUTES.RENTALS, permission: 'rentals_view' },
   {
     key: "old-invoice-entry",
     label: "Old Invoice Entry",
@@ -124,7 +116,6 @@ const navItems = [
 const Sidebar = () => {
   const location = useLocation();
   const { hasPermission } = usePermissions();
-  const shopId = useSelector(state => state.auth.shopId);
 
   const isActive = (path) => {
     return location.pathname === path;
@@ -163,7 +154,7 @@ const Sidebar = () => {
       {/* Navigation */}
       <nav className="flex-1 p-2 space-y-0.5 overflow-y-auto no-scrollbar">
         {navItems
-          .filter(item => hasPermission(item.permission) && (!item.shopId || String(shopId) === item.shopId))
+          .filter(item => hasPermission(item.permission))
           .map((item) => (
           <Link
             key={item.key}

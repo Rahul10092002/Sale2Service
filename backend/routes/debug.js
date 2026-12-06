@@ -75,6 +75,8 @@ router.post("/test-message", async (req, res) => {
       phoneNumber,
       templateName,
       variables,
+      [],
+      req.user?.shopId,
     );
     return res.json({ success: true, data: result });
   } catch (error) {

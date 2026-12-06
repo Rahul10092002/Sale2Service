@@ -37,6 +37,15 @@ import {
 } from "../../components/ui/Modal.jsx";
 
 const AVAILABLE_PERMISSIONS = [
+  { id: 'rentals_view', label: 'View Rentals', module: 'Rentals' },
+  { id: 'rentals_create', label: 'Create Rental Bookings', module: 'Rentals' },
+  { id: 'rentals_manage', label: 'Manage Rental Assets & Products', module: 'Rentals' },
+  { id: 'rentals_operate', label: 'Handover, Return & Extend Rentals', module: 'Rentals' },
+  { id: 'rentals_payments', label: 'Collect Rent & Manage Deposits', module: 'Rentals' },
+  { id: 'rentals_price', label: 'Set Rates, Charges & Discounts', module: 'Rentals' },
+  { id: 'rentals_refund', label: 'Refund & Reverse Rental Entries', module: 'Rentals' },
+  { id: 'rentals_reports', label: 'View Rental Reports', module: 'Rentals' },
+  { id: 'rentals_settings', label: 'Manage Rental Settings', module: 'Rentals' },
   // Dashboard
   { id: "dashboard_view", label: "View Dashboard", module: "Dashboard" },
   

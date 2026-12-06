@@ -5,6 +5,7 @@ import Shop from "../models/Shop.js";
 import ReminderLog from "../models/ReminderLog.js";
 import CustomerPaymentReminderState from "../models/CustomerPaymentReminderState.js";
 import { sendWhatsappMessageViaMSG91 } from "../config/msg91.js";
+import { getWhatsAppPolicy, skippedWhatsApp } from './whatsappPolicyService.js';
 import {
   formatPhoneNumber,
   isValidWhatsAppNumber,
@@ -378,6 +379,8 @@ export class PaymentReminderService {
     targetDate = new Date(),
     recordedBy = null,
   }) {
+    const permission = await getWhatsAppPolicy(shopId, true);
+    if (!permission.allowed) return skippedWhatsApp(permission);
     const evaluation = await this.evaluateCustomerReminder({
       shopId,
       customerId,
@@ -515,6 +518,7 @@ export class PaymentReminderService {
         campaignName: templateName,
         userName: customerDisplayName,
         messageType: `CUSTOMER_${targetCategory}_REMINDER`,
+        reminder: true,
       });
     } catch (msgErr) {
       console.error(`[PaymentReminderService] MSG91 dispatch failed:`, msgErr);
@@ -530,6 +534,12 @@ export class PaymentReminderService {
       };
     }
 
+    if (sendResult?.skipped) {
+      reminderLog.message_status = 'SKIPPED';
+      reminderLog.failure_reason = sendResult.message;
+      await reminderLog.save();
+      return sendResult;
+    }
     const isSuccess = Boolean(
       sendResult &&
       sendResult.success !== false &&
@@ -629,7 +639,7 @@ export class PaymentReminderService {
     };
 
     // Find all active shops
-    const activeShops = await Shop.find({ deleted_at: null }).lean();
+    const activeShops = await Shop.find({ deleted_at: null, whatsapp_enabled: { $ne: false }, whatsapp_reminders_enabled: { $ne: false } }).lean();
     results.shopsProcessed = activeShops.length;
 
     for (const shop of activeShops) {

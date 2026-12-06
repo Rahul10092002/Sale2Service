@@ -29,6 +29,7 @@ import UserView from "../pages/users/UserView.jsx";
 import Settings from "../pages/settings/Settings.jsx";
 import Inventory from "../pages/inventory/Inventory.jsx";
 import InventoryItemView from "../pages/inventory/InventoryItemView.jsx";
+import Rentals, { RentalNewPage, RentalDetailPage } from '../pages/rentals/Rentals.jsx';
 import WarrantyLookup from "../pages/warranty/WarrantyLookup.jsx";
 
 // Dynamic import for Logs component using React.lazy()
@@ -121,6 +122,10 @@ const AppRoutes = () => {
       />
 
       {/* Protected routes */}
+      <Route path={ROUTES.RENTALS} element={<PrivateRoute title="Rentals"><Rentals /></PrivateRoute>} />
+      <Route path={`${ROUTES.RENTALS}/new`} element={<PrivateRoute title="New Rental Booking"><RentalNewPage /></PrivateRoute>} />
+      <Route path={`${ROUTES.RENTALS}/bookings/:id`} element={<PrivateRoute title="Rental Booking"><RentalDetailPage /></PrivateRoute>} />
+      <Route path={`${ROUTES.RENTALS}/assets/:id`} element={<PrivateRoute title="Rental Asset"><RentalDetailPage asset /></PrivateRoute>} />
       <Route
         path={ROUTES.DASHBOARD}
         element={

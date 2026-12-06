@@ -1,4 +1,6 @@
 import mongoose from "mongoose";
+import InventoryItem from './InventoryItem.js';
+import { RentalAsset } from './Rental.js';
 
 const invoiceItemSchema = new mongoose.Schema(
   {
@@ -288,6 +290,20 @@ invoiceItemSchema.pre("save", async function () {
   }
   if (this.cost_price && this.selling_price) {
     this.margin = this.selling_price - this.cost_price;
+  }
+});
+
+invoiceItemSchema.pre('save', async function () {
+  if (this.item_type === 'SERVICE' || (!this.isNew && !this.isModified('serial_number') && !this.isModified('inventory_item_id'))) return;
+  const selectors = [];
+  if (this.inventory_item_id) selectors.push({ _id: this.inventory_item_id });
+  if (this.serial_number?.trim()) selectors.push({ serial_number: this.serial_number.trim().toUpperCase() });
+  if (!selectors.length) return;
+  const reserved = await InventoryItem.exists({ shop_id: this.shop_id, deleted_at: null, rental_asset_id: { $ne: null }, $or: selectors }).session(this.$session());
+  if (reserved) throw new Error('This unit is reserved for rentals and cannot be sold.');
+  if (this.serial_number?.trim()) {
+    const rentalOnly = await RentalAsset.exists({ shop_id: this.shop_id, serial_number: this.serial_number.trim().toUpperCase() }).session(this.$session());
+    if (rentalOnly) throw new Error('This serial number belongs to a rental asset and cannot be sold.');
   }
 });
 

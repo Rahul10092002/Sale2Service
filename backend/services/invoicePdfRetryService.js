@@ -37,6 +37,7 @@ export function schedulePdfAndWhatsappRetry({
 
       const invoice = await Invoice.findOne({
         _id: invoiceId,
+        shop_id: shopId,
         deleted_at: null,
       }).populate("customer_id");
 
@@ -74,6 +75,10 @@ export function schedulePdfAndWhatsappRetry({
         );
         return;
       }
+      if (shop.whatsapp_enabled === false) {
+        isWhatsAppEnabled = false;
+        if (hasValidPdf) return;
+      }
 
       let pdfUrl = invoice.invoice_pdf;
       let pdfBuffer = null;
@@ -86,6 +91,7 @@ export function schedulePdfAndWhatsappRetry({
 
         const invoiceItems = await InvoiceItem.find({
           invoice_id: invoice._id,
+          shop_id: shop._id,
           deleted_at: null,
         });
 
@@ -230,7 +236,8 @@ export function schedulePdfAndWhatsappRetry({
           },
         };
 
-        await sendWhatsappMessageViaMSG91(msgConfig);
+        const whatsappResult = await sendWhatsappMessageViaMSG91(msgConfig);
+        if (whatsappResult?.skipped) return;
 
         // Mark invoice as sent
         await Invoice.findByIdAndUpdate(invoice._id, {
